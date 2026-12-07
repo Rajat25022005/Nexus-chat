@@ -13,7 +13,9 @@ export function useSocket(token: string | null) {
     if (!token) return
 
     socket.auth = { token }
-    socket.connect()
+    if (!socket.connected && !socket.active) {
+      socket.connect()
+    }
 
     const onConnect = () => {
       setIsConnected(true)
@@ -30,7 +32,6 @@ export function useSocket(token: string | null) {
       socket.off("connect", onConnect)
       socket.off("disconnect", onDisconnect)
       socket.off("connect_error", onError)
-      socket.disconnect()
     }
   }, [token])
 

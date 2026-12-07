@@ -204,7 +204,7 @@ export default function App() {
             path="/onboarding"
             element={
               <PageTransition>
-                {isAuthenticated ? <Onboarding /> : <Navigate to="/" />}
+                {isLoading ? <LoadingFallback /> : isAuthenticated ? <Onboarding /> : <Navigate to="/" />}
               </PageTransition>
             }
           />
@@ -212,7 +212,7 @@ export default function App() {
             path="/chat"
             element={
               <PageTransition>
-                {isAuthenticated ? <Chat /> : <Navigate to="/" />}
+                {isLoading ? <LoadingFallback /> : isAuthenticated ? <Chat /> : <Navigate to="/" />}
               </PageTransition>
             }
           />
@@ -220,7 +220,7 @@ export default function App() {
             path="/profile"
             element={
               <PageTransition>
-                {isAuthenticated ? <Profile /> : <Navigate to="/" />}
+                {isLoading ? <LoadingFallback /> : isAuthenticated ? <Profile /> : <Navigate to="/" />}
               </PageTransition>
             }
           />
@@ -228,7 +228,7 @@ export default function App() {
             path="/settings"
             element={
               <PageTransition>
-                {isAuthenticated ? <Settings /> : <Navigate to="/" />}
+                {isLoading ? <LoadingFallback /> : isAuthenticated ? <Settings /> : <Navigate to="/" />}
               </PageTransition>
             }
           />

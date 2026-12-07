@@ -18,27 +18,33 @@ interface AuthState {
   getToken: () => string | null;
 }
 
+// Monotonic generation counter prevents a stale in-flight initAuth() from
+// overwriting or logging out a newer login() session.
+let authGeneration = 0;
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: typeof localStorage !== "undefined" ? sanitizeToken(localStorage.getItem("nexus_token")) : null,
   userEmail: "",
   username: "",
   isLoading: true,
-  
+
   login: (token: string, email: string, username: string) => {
     const cleanToken = sanitizeToken(token);
     if (!cleanToken) {
       console.error("Attempted to login with invalid or expired token.");
       return;
     }
+    authGeneration += 1;
     try {
       localStorage.setItem("nexus_token", cleanToken);
     } catch (err) {
       console.error("Failed to store token in localStorage:", err);
     }
-    set({ token: cleanToken, userEmail: email, username });
+    set({ token: cleanToken, userEmail: email, username, isLoading: false });
   },
-  
+
   logout: () => {
+    authGeneration += 1;
     purgeSessionTokens();
     // Immediately disconnect background WebSocket to prevent cross-account event leaks
     try {
@@ -46,9 +52,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       console.error("Failed to disconnect socket on logout:", err);
     }
-    set({ token: null, userEmail: "", username: "" });
+    set({ token: null, userEmail: "", username: "", isLoading: false });
   },
-  
+
   getToken: () => {
     const current = get().token;
     if (isTokenExpired(current)) {
@@ -60,28 +66,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }));
 
 export const initAuth = async () => {
+  const myGen = ++authGeneration;
   const rawToken = typeof localStorage !== "undefined" ? localStorage.getItem("nexus_token") : null;
   if (!rawToken || isTokenExpired(rawToken)) {
-    useAuthStore.getState().logout();
-    useAuthStore.setState({ isLoading: false });
+    if (myGen === authGeneration) {
+      useAuthStore.getState().logout();
+    }
     return;
   }
 
   const token = sanitizeToken(rawToken);
   if (!token) {
-    useAuthStore.getState().logout();
-    useAuthStore.setState({ isLoading: false });
+    if (myGen === authGeneration) {
+      useAuthStore.getState().logout();
+    }
     return;
   }
 
   try {
     const data = await authService.getMe();
+    if (myGen !== authGeneration) return;
     useAuthStore.getState().login(token, data.user.email, data.user.display_name);
   } catch (error) {
+    if (myGen !== authGeneration) return;
     console.error("Failed to authenticate session:", error);
     useAuthStore.getState().logout();
   } finally {
-    useAuthStore.setState({ isLoading: false });
+    if (myGen === authGeneration) {
+      useAuthStore.setState({ isLoading: false });
+    }
   }
 };
 
@@ -94,10 +107,9 @@ if (typeof window !== "undefined") {
     if (e.key === "nexus_token") {
       if (!e.newValue || isTokenExpired(e.newValue)) {
         useAuthStore.getState().logout();
-      } else {
+      } else if (e.newValue !== useAuthStore.getState().token) {
         initAuth();
       }
     }
   });
 }
-
