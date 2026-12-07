@@ -132,6 +132,8 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env.production
+    environment:
+      PORT: "8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -148,6 +150,8 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env.production
+    environment:
+      PORT: "3001"
     depends_on:
       postgres:
         condition: service_healthy
@@ -173,6 +177,10 @@ services:
       dockerfile: services/nexus-ai-worker/Dockerfile
     restart: unless-stopped
     env_file: .env.production
+    environment:
+      GATEWAY_URL: "nexus-ai-gateway:50052"
+      BILLING_URL: "nexus-billing:50053"
+      RAG_SERVICE_URL: "nexus-rag:50051"
     depends_on:
       postgres:
         condition: service_healthy
