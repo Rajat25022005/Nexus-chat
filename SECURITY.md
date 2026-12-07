@@ -6,7 +6,8 @@ The following versions of Nexus Chat are currently supported with security updat
 
 | Version | Supported |
 |--------|-----------|
-| v1.x.x | ✅ Yes |
+| v2.x.x | ✅ Yes |
+| v1.x.x | ⚠️ Security fixes only |
 | < v1.0 | ❌ No |
 
 ---
@@ -15,11 +16,11 @@ The following versions of Nexus Chat are currently supported with security updat
 
 If you discover a security vulnerability, please report it responsibly.
 
-###  How to Report
+### How to Report
 - Use **GitHub Private Vulnerability Reporting**
-- OR email us directly at: **admin@nexusainow.online** 
+- OR email us directly at: **admin@nexusainow.online**
 
-###  Do NOT
+### Do NOT
 - Open a public GitHub issue
 - Share details on social media or forums
 

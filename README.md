@@ -85,7 +85,7 @@ graph TB
 ## Key Features
 
 ### Real-Time Team Collaboration
-- **Low-Latency WebSockets** — Real-time bi-directional messaging with horizontal multi-pod synchronization via `@socket.io/redis-adapter`.
+- **Low-Latency WebSockets** — Real-time bi-directional messaging with horizontal multi-pod synchronization via `Phoenix.PubSub` and Redis.
 - **Database-Enforced Authorization** — Channel and DM access verification against PostgreSQL before joining WebSocket rooms.
 - **Atomic Single-Trip Ingestion** — Membership authorization and message persistence executed in a single atomic PostgreSQL CTE.
 - **Message Threads** — Dedicated side-panel and mobile drawer conversation threads with atomic counter caches (`thread_count`, `thread_last_reply_at`).
@@ -120,9 +120,9 @@ graph TB
 | [`nexus-api`](services/nexus-api) | Go 1.25, Gin, `pgx/v5`, `sqlc`, MinIO S3 | `:8080` (HTTP REST) | User auth (JWT), user discovery, direct 1:1 chats, MinIO pre-signed URLs, tenant & workspace management, RBAC. |
 | [`nexus-socket`](services/nexus-socket) | Elixir 1.14+, Phoenix OTP, Bandit | `:3001` (WebSocket / HTTP) | Real-time Socket.IO v4 gateway, Delta-CRDT presence (`Phoenix.Tracker`), soft real-time AI token streaming. |
 | [`nexus-rag`](services/nexus-rag) | Python 3.12, FastAPI, gRPC, PyTorch | `:50051` (gRPC) / `:8000` (HTTP) | BGE-M3 dense/sparse embeddings, Qdrant hybrid vector search, BGE-Reranker cross-encoder scoring, token estimation. |
-| [`nexus-ai-gateway`](services/nexus-ai-gateway) | Go 1.22+, gRPC, Sony `gobreaker` | `:8081` (gRPC) | Multi-provider LLM routing (Groq, Gemini, Claude, OpenAI, DeepSeek), circuit breakers, response caching, streaming. |
-| [`nexus-ai-worker`](services/nexus-ai-worker) | Go 1.22+, GCP Cloud Pub/Sub, gRPC | Background Worker | Asynchronous queue consumer (`ai.inference`, `embed.messages`), context synthesis, stream publishing, DB persistence. |
-| [`nexus-billing`](services/nexus-billing) | Go 1.22+, gRPC, Google BigQuery | `:8082` (gRPC) | Token usage telemetry ingestion, tenant quota management, streaming inserts to Google BigQuery. |
+| [`nexus-ai-gateway`](services/nexus-ai-gateway) | Go 1.25+, gRPC, Sony `gobreaker` | `:8081` (gRPC) | Multi-provider LLM routing (Groq, Gemini, Claude, OpenAI, DeepSeek), circuit breakers, response caching, streaming. |
+| [`nexus-ai-worker`](services/nexus-ai-worker) | Go 1.26+, GCP Cloud Pub/Sub, gRPC | Background Worker | Asynchronous queue consumer (`ai.inference`, `embed.messages`), context synthesis, stream publishing, DB persistence. |
+| [`nexus-billing`](services/nexus-billing) | Go 1.26+, gRPC, Google BigQuery | `:8082` (gRPC) | Token usage telemetry ingestion, tenant quota management, streaming inserts to Google BigQuery. |
 | [`client`](client) | React 19, TypeScript, Vite, Tailwind | `:5173` (HTTP) | Real-time chat UI, markdown code syntax highlighting, thread panels, emoji pickers, command palette, themes. |
 
 ---
@@ -146,16 +146,16 @@ graph TB
 ### Prerequisites
 - [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/)
 - [Node.js 20+](https://nodejs.org/) (for local client development)
-- [Go 1.22+](https://golang.org/) (optional, for standalone service debugging)
-- [Python 3.10+](https://www.python.org/) (optional, for standalone RAG debugging)
+- [Go 1.25+](https://golang.org/) (optional, for standalone service debugging; Go 1.26+ for `nexus-ai-worker` and `nexus-billing`)
+- [Python 3.12+](https://www.python.org/) (optional, for standalone RAG debugging)
 - LLM API Keys (e.g. `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`)
 
 ---
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/Rajat25022005/Nexus-Workplace-AI.git
-cd Nexus-Workplace-AI
+git clone https://github.com/Rajat25022005/Nexus-chat.git
+cd Nexus-chat
 ```
 
 ### 2. Configure Environment Variables
@@ -203,6 +203,7 @@ This provisions the following services:
 |---|---|---|
 | `postgres` | 5432 | PostgreSQL 16 with auto-migration scripts |
 | `redis` | 6379 | Redis 7 cache and Pub/Sub adapter |
+| `minio` | 9000, 9001 | S3-compatible object storage (avatars & attachments) |
 | `qdrant` | 6333, 6334 | Qdrant vector database |
 | `pubsub-emulator` | 8085 | GCP Pub/Sub emulator with auto-provisioned topics |
 | `nexus-api` | 8080 | Go REST API |
@@ -287,7 +288,7 @@ Consolidated technical specifications and architectural documentation are availa
 
 ## Roadmap
 
-- [x] Polyglot microservices migration (Go, Node.js, Python)
+- [x] Polyglot microservices migration (Go, Elixir, Python)
 - [x] Multi-tenant relational data model with PostgreSQL
 - [x] Hybrid vector search with BGE-M3 and Qdrant
 - [x] Multi-provider AI gateway with circuit breakers

@@ -64,7 +64,7 @@ We follow the standard GitHub Fork & Pull Request workflow:
 
 ### Prerequisites
 * **Docker & Docker Compose** (v20+)
-* **Go** 1.25+ (for `nexus-api` and Go microservices)
+* **Go** 1.26+ (for `nexus-api`, `nexus-ai-gateway`, `nexus-ai-worker`, and `nexus-billing`)
 * **Elixir** 1.14+ & **Erlang/OTP** 25+ (for `nexus-socket`)
 * **Node.js** 20+ & **npm** (for React client)
 * **Python** 3.12+ (for `nexus-rag`)
@@ -74,11 +74,11 @@ We follow the standard GitHub Fork & Pull Request workflow:
 docker compose up -d postgres redis minio qdrant
 ```
 
-### 2. Testing `nexus-api` (Go)
+### 2. Testing Go Microservices (`nexus-api`, `nexus-ai-gateway`, `nexus-ai-worker`, `nexus-billing`)
 ```bash
-cd services/nexus-api
-go test -v ./...
-go vet ./...
+for svc in nexus-api nexus-ai-gateway nexus-ai-worker nexus-billing; do
+  (cd "services/$svc" && go vet ./... && go build ./... && go test -v ./...)
+done
 ```
 
 ### 3. Testing `nexus-socket` (Elixir)
@@ -92,8 +92,14 @@ mix format --check-formatted
 ### 4. Testing Client (React 19)
 ```bash
 cd client
-npm install
+npm ci
+npm run lint
 npm run build
+```
+
+### 5. Checking `nexus-rag` (Python)
+```bash
+python3 -m compileall -q services/nexus-rag/app
 ```
 
 ---
