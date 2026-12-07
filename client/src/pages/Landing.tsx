@@ -738,7 +738,7 @@ export default function Landing() {
             ))}
           </div>
           <p className="text-nexus-muted text-xs mt-6">
-            Fully Dockerized · MIT Licensed · Contributions welcome
+            Fully Dockerized · Apache 2.0 Licensed · Contributions welcome
           </p>
         </div>
       </section>
@@ -770,7 +770,7 @@ export default function Landing() {
             </div>
 
             <p className="text-xs text-nexus-muted pt-2">
-              MIT Licensed · Self-hostable · PRs welcome
+              Apache 2.0 Licensed · Self-hostable · PRs welcome
             </p>
           </div>
         </div>
@@ -869,12 +869,12 @@ export default function Landing() {
             <ul className="space-y-2.5 text-[13px] text-nexus-muted">
               <li>
                 <a
-                  href="https://github.com/Rajat25022005/Nexus-chat/blob/main/LICENSE"
+                  href="https://github.com/Rajat25022005/Nexus-chat/blob/master/LICENSE"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-nexus-text transition-colors"
                 >
-                  MIT License
+                  Apache 2.0 License
                 </a>
               </li>
               <li>
