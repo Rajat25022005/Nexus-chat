@@ -14,8 +14,8 @@ import (
 	"nexus/services/nexus-ai-gateway/internal/config"
 )
 
-// OpenAICompatProvider is a unified adapter for any provider that implements
-// the OpenAI chat completions API (OpenAI, DeepSeek, and others).
+// OpenAICompatProvider is a unified adapter for any provider implementing
+// the OpenAI chat completions API (OpenAI, DeepSeek, Groq, Ollama).
 type OpenAICompatProvider struct {
 	cfg    config.ProviderConfig
 	client *http.Client
@@ -52,21 +52,30 @@ type oaiMessage struct {
 	Content string `json:"content"`
 }
 
+type oaiStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
 type oaiRequest struct {
-	Model    string       `json:"model"`
-	Messages []oaiMessage `json:"messages"`
-	Stream   bool         `json:"stream,omitempty"`
+	Model         string            `json:"model"`
+	Messages      []oaiMessage      `json:"messages"`
+	Stream        bool              `json:"stream,omitempty"`
+	StreamOptions *oaiStreamOptions `json:"stream_options,omitempty"`
 }
 
 type oaiResponse struct {
 	Choices []struct {
 		Message struct {
-			Content string `json:"content"`
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content,omitempty"`
 		} `json:"message"`
 	} `json:"choices"`
 	Usage struct {
-		PromptTokens     int32 `json:"prompt_tokens"`
-		CompletionTokens int32 `json:"completion_tokens"`
+		PromptTokens            int64 `json:"prompt_tokens"`
+		CompletionTokens        int64 `json:"completion_tokens"`
+		CompletionTokensDetails *struct {
+			ReasoningTokens int64 `json:"reasoning_tokens"`
+		} `json:"completion_tokens_details"`
 	} `json:"usage"`
 	Model string `json:"model"`
 }
@@ -74,10 +83,18 @@ type oaiResponse struct {
 type oaiStreamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content string `json:"content"`
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content,omitempty"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
+	Usage *struct {
+		PromptTokens            int64 `json:"prompt_tokens"`
+		CompletionTokens        int64 `json:"completion_tokens"`
+		CompletionTokensDetails *struct {
+			ReasoningTokens int64 `json:"reasoning_tokens"`
+		} `json:"completion_tokens_details"`
+	} `json:"usage"`
 	Model string `json:"model"`
 }
 
@@ -95,9 +112,14 @@ func (o *OpenAICompatProvider) buildMessages(prompt, ragContext string) []oaiMes
 	return msgs
 }
 
-
 func (o *OpenAICompatProvider) apiURL() string {
 	base := strings.TrimRight(o.cfg.BaseURL, "/")
+	if strings.HasSuffix(base, "/chat/completions") {
+		return base
+	}
+	if strings.HasSuffix(base, "/v1") {
+		return base + "/chat/completions"
+	}
 	return base + "/v1/chat/completions"
 }
 
@@ -122,7 +144,9 @@ func (o *OpenAICompatProvider) Generate(ctx context.Context, model, prompt, ragC
 		return nil, fmt.Errorf("%s: request error: %w", o.cfg.Name, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+o.cfg.APIKey)
+	if o.cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+o.cfg.APIKey)
+	}
 
 	resp, err := o.client.Do(req)
 	if err != nil {
@@ -144,11 +168,22 @@ func (o *OpenAICompatProvider) Generate(ctx context.Context, model, prompt, ragC
 		return nil, fmt.Errorf("%s: empty response", o.cfg.Name)
 	}
 
+	reasoningTokens := int64(0)
+	if oaiResp.Usage.CompletionTokensDetails != nil {
+		reasoningTokens = oaiResp.Usage.CompletionTokensDetails.ReasoningTokens
+	}
+
+	content := oaiResp.Choices[0].Message.Content
+	if content == "" && oaiResp.Choices[0].Message.ReasoningContent != "" {
+		content = oaiResp.Choices[0].Message.ReasoningContent
+	}
+
 	return &CompletionResult{
-		Content:          oaiResp.Choices[0].Message.Content,
+		Content:          content,
 		Model:            oaiResp.Model,
 		PromptTokens:     oaiResp.Usage.PromptTokens,
 		CompletionTokens: oaiResp.Usage.CompletionTokens,
+		ReasoningTokens:  reasoningTokens,
 	}, nil
 }
 
@@ -160,9 +195,10 @@ func (o *OpenAICompatProvider) StreamGenerate(ctx context.Context, model, prompt
 	}
 
 	reqBody := oaiRequest{
-		Model:    model,
-		Messages: o.buildMessages(prompt, ragContext),
-		Stream:   true,
+		Model:         model,
+		Messages:      o.buildMessages(prompt, ragContext),
+		Stream:        true,
+		StreamOptions: &oaiStreamOptions{IncludeUsage: true},
 	}
 
 	body, err := json.Marshal(reqBody)
@@ -175,7 +211,9 @@ func (o *OpenAICompatProvider) StreamGenerate(ctx context.Context, model, prompt
 		return fmt.Errorf("%s: request error: %w", o.cfg.Name, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+o.cfg.APIKey)
+	if o.cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+o.cfg.APIKey)
+	}
 
 	resp, err := o.client.Do(req)
 	if err != nil {
@@ -189,11 +227,29 @@ func (o *OpenAICompatProvider) StreamGenerate(ctx context.Context, model, prompt
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
+	var latestPromptTokens, latestCompletionTokens, latestReasoningTokens int64
+
 	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || line == "data: [DONE]" {
 			if line == "data: [DONE]" {
-				out <- StreamChunk{IsFinal: true, Model: model}
+				select {
+				case out <- StreamChunk{
+					IsFinal:          true,
+					Model:            model,
+					PromptTokens:     latestPromptTokens,
+					CompletionTokens: latestCompletionTokens,
+					ReasoningTokens:  latestReasoningTokens,
+				}:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 				return nil
 			}
 			continue
@@ -211,15 +267,34 @@ func (o *OpenAICompatProvider) StreamGenerate(ctx context.Context, model, prompt
 			continue
 		}
 
+		if chunk.Usage != nil {
+			latestPromptTokens = chunk.Usage.PromptTokens
+			latestCompletionTokens = chunk.Usage.CompletionTokens
+			if chunk.Usage.CompletionTokensDetails != nil {
+				latestReasoningTokens = chunk.Usage.CompletionTokensDetails.ReasoningTokens
+			}
+		}
+
 		if len(chunk.Choices) > 0 {
 			delta := chunk.Choices[0].Delta.Content
+			if delta == "" && chunk.Choices[0].Delta.ReasoningContent != "" {
+				delta = chunk.Choices[0].Delta.ReasoningContent
+			}
 			isFinal := chunk.Choices[0].FinishReason != nil && *chunk.Choices[0].FinishReason == "stop"
 
 			if delta != "" || isFinal {
-				out <- StreamChunk{
-					Delta:   delta,
-					IsFinal: isFinal,
-					Model:   model,
+				chunkMsg := StreamChunk{
+					Delta:            delta,
+					IsFinal:          isFinal,
+					Model:            model,
+					PromptTokens:     latestPromptTokens,
+					CompletionTokens: latestCompletionTokens,
+					ReasoningTokens:  latestReasoningTokens,
+				}
+				select {
+				case out <- chunkMsg:
+				case <-ctx.Done():
+					return ctx.Err()
 				}
 			}
 			if isFinal {
@@ -232,7 +307,16 @@ func (o *OpenAICompatProvider) StreamGenerate(ctx context.Context, model, prompt
 		return fmt.Errorf("%s: scanner error: %w", o.cfg.Name, err)
 	}
 
-	// Stream ended without explicit [DONE]
-	out <- StreamChunk{IsFinal: true, Model: model}
+	select {
+	case out <- StreamChunk{
+		IsFinal:          true,
+		Model:            model,
+		PromptTokens:     latestPromptTokens,
+		CompletionTokens: latestCompletionTokens,
+		ReasoningTokens:  latestReasoningTokens,
+	}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	return nil
 }

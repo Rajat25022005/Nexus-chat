@@ -7,9 +7,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	pb "nexus/services/nexus-ai-gateway/pkg/pb/gateway"
 	"nexus/services/nexus-ai-gateway/internal/providers"
 	"nexus/services/nexus-ai-gateway/internal/router"
+	pb "nexus/services/nexus-ai-gateway/pkg/pb/gateway"
 )
 
 // GatewayServer implements the AIGatewayService gRPC interface.
@@ -37,8 +37,9 @@ func (s *GatewayServer) Generate(ctx context.Context, req *pb.GenerateRequest) (
 	return &pb.GenerateResponse{
 		Content:          result.Content,
 		ModelUsed:        result.Model,
-		PromptTokens:     result.PromptTokens,
-		CompletionTokens: result.CompletionTokens,
+		PromptTokens:     int32(result.PromptTokens),
+		CompletionTokens: int32(result.CompletionTokens),
+		ReasoningTokens:  result.ReasoningTokens,
 	}, nil
 }
 
@@ -48,28 +49,49 @@ func (s *GatewayServer) StreamResponse(req *pb.GenerateRequest, stream pb.AIGate
 		return status.Error(codes.InvalidArgument, "prompt cannot be empty")
 	}
 
-	ctx := stream.Context()
-	chunkChan := make(chan providers.StreamChunk, 16)
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
 
+	chunkChan := make(chan providers.StreamChunk, 16)
 	errChan := make(chan error, 1)
+
 	go func() {
 		errChan <- s.router.StreamGenerate(ctx, req.Prompt, req.Context, req.ModelHint, req.TenantId, chunkChan)
 	}()
 
+	var streamSendErr error
 	for chunk := range chunkChan {
+		if streamSendErr != nil {
+			// Discard remaining chunks if client disconnected
+			continue
+		}
+
 		if err := stream.Send(&pb.GenerateChunk{
-			Delta:     chunk.Delta,
-			IsFinal:   chunk.IsFinal,
-			ModelUsed: chunk.Model,
+			Delta:            chunk.Delta,
+			IsFinal:          chunk.IsFinal,
+			ModelUsed:        chunk.Model,
+			PromptTokens:     chunk.PromptTokens,
+			CompletionTokens: chunk.CompletionTokens,
+			ReasoningTokens:  chunk.ReasoningTokens,
 		}); err != nil {
 			log.Printf("[grpc] StreamResponse send error: %v", err)
-			return err
+			streamSendErr = err
+			cancel() // Signal router and providers to stop immediately
 		}
 	}
 
-	if err := <-errChan; err != nil {
-		log.Printf("[grpc] StreamResponse generation error: %v", err)
-		return status.Errorf(codes.Internal, "stream generation failed: %v", err)
+	genErr := <-errChan
+
+	if streamSendErr != nil {
+		return streamSendErr
+	}
+
+	if genErr != nil {
+		if ctx.Err() != nil {
+			return status.FromContextError(ctx.Err()).Err()
+		}
+		log.Printf("[grpc] StreamResponse generation error: %v", genErr)
+		return status.Errorf(codes.Internal, "stream generation failed: %v", genErr)
 	}
 
 	return nil

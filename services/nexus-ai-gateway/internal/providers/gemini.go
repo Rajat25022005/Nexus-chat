@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -65,8 +66,8 @@ type geminiResponse struct {
 		} `json:"content"`
 	} `json:"candidates"`
 	UsageMetadata struct {
-		PromptTokenCount     int32 `json:"promptTokenCount"`
-		CandidatesTokenCount int32 `json:"candidatesTokenCount"`
+		PromptTokenCount     int64 `json:"promptTokenCount"`
+		CandidatesTokenCount int64 `json:"candidatesTokenCount"`
 	} `json:"usageMetadata"`
 }
 
@@ -78,8 +79,8 @@ type geminiStreamResponse struct {
 		FinishReason string `json:"finishReason"`
 	} `json:"candidates"`
 	UsageMetadata struct {
-		PromptTokenCount     int32 `json:"promptTokenCount"`
-		CandidatesTokenCount int32 `json:"candidatesTokenCount"`
+		PromptTokenCount     int64 `json:"promptTokenCount"`
+		CandidatesTokenCount int64 `json:"candidatesTokenCount"`
 	} `json:"usageMetadata"`
 }
 
@@ -175,61 +176,75 @@ func (g *GeminiProvider) StreamGenerate(ctx context.Context, model, prompt, ragC
 		return fmt.Errorf("gemini: status %d: %s", resp.StatusCode, string(b))
 	}
 
-	// Parse SSE stream
-	buf := make([]byte, 4096)
-	reader := resp.Body
-	var leftover string
+	scanner := bufio.NewScanner(resp.Body)
+	var latestPromptTokens, latestCompletionTokens int64
 
-	for {
-		n, readErr := reader.Read(buf)
-		if n > 0 {
-			data := leftover + string(buf[:n])
-			leftover = ""
-
-			lines := strings.Split(data, "\n")
-			for i, line := range lines {
-				// If this is the last segment and doesn't end with newline, it's incomplete
-				if i == len(lines)-1 && !strings.HasSuffix(data, "\n") {
-					leftover = line
-					continue
-				}
-
-				line = strings.TrimSpace(line)
-				if !strings.HasPrefix(line, "data: ") {
-					continue
-				}
-
-				jsonData := strings.TrimPrefix(line, "data: ")
-				if jsonData == "" {
-					continue
-				}
-
-				var chunk geminiStreamResponse
-				if err := json.Unmarshal([]byte(jsonData), &chunk); err != nil {
-					log.Printf("gemini: stream parse error: %v", err)
-					continue
-				}
-
-				if len(chunk.Candidates) > 0 && len(chunk.Candidates[0].Content.Parts) > 0 {
-					isFinal := chunk.Candidates[0].FinishReason == "STOP"
-					out <- StreamChunk{
-						Delta:   chunk.Candidates[0].Content.Parts[0].Text,
-						IsFinal: isFinal,
-						Model:   model,
-					}
-					if isFinal {
-						return nil
-					}
-				}
-			}
+	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
 		}
-		if readErr != nil {
-			if readErr == io.EOF {
-				// Send final if we haven't yet
-				out <- StreamChunk{IsFinal: true, Model: model}
+
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+
+		jsonData := strings.TrimPrefix(line, "data: ")
+		if jsonData == "" {
+			continue
+		}
+
+		var chunk geminiStreamResponse
+		if err := json.Unmarshal([]byte(jsonData), &chunk); err != nil {
+			log.Printf("gemini: stream parse error: %v", err)
+			continue
+		}
+
+		if chunk.UsageMetadata.PromptTokenCount > 0 {
+			latestPromptTokens = chunk.UsageMetadata.PromptTokenCount
+		}
+		if chunk.UsageMetadata.CandidatesTokenCount > 0 {
+			latestCompletionTokens = chunk.UsageMetadata.CandidatesTokenCount
+		}
+
+		if len(chunk.Candidates) > 0 && len(chunk.Candidates[0].Content.Parts) > 0 {
+			isFinal := chunk.Candidates[0].FinishReason == "STOP"
+			chunkMsg := StreamChunk{
+				Delta:            chunk.Candidates[0].Content.Parts[0].Text,
+				IsFinal:          isFinal,
+				Model:            model,
+				PromptTokens:     latestPromptTokens,
+				CompletionTokens: latestCompletionTokens,
+			}
+			select {
+			case out <- chunkMsg:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if isFinal {
 				return nil
 			}
-			return fmt.Errorf("gemini: stream read error: %w", readErr)
 		}
 	}
+
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("gemini: stream read error: %w", err)
+	}
+
+	select {
+	case out <- StreamChunk{
+		IsFinal:          true,
+		Model:            model,
+		PromptTokens:     latestPromptTokens,
+		CompletionTokens: latestCompletionTokens,
+	}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
 }

@@ -1,182 +1,139 @@
-import asyncio
+"""
+Main entrypoint for nexus-rag service.
+Runs:
+1. Multi-threaded gRPC server on GRPC_PORT (default 50051)
+2. FastAPI HTTP server on HTTP_PORT (default 8000) for Liveness, Readiness & Prometheus Metrics
+"""
+from concurrent import futures
 import logging
 import os
 import signal
 import sys
-import threading
-from contextlib import asynccontextmanager
+import time
 
-import torch
+# Ensure proto directories are in sys.path
+proto_dirs = [
+    os.path.join(os.path.dirname(__file__), "proto_gen"),
+    os.path.join(os.path.dirname(__file__), "../proto_out"),
+]
+for d in proto_dirs:
+    if os.path.isdir(d) and d not in sys.path:
+        sys.path.insert(0, d)
+
 import grpc
-
-import uvicorn
-from fastapi import FastAPI
-
-sys.path.insert(0, "/app/proto_out")
-sys.path.insert(0, "/app")
-
 import rag_pb2_grpc
+from fastapi import FastAPI, Response, status
+import uvicorn
+
+from app.core.config import GRPC_PORT, HTTP_PORT, GRPC_MAX_WORKERS
 from app.grpc_server import RAGServiceServicer
-from app.core.config import GRPC_PORT, GRPC_MAX_WORKERS
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
 )
+logger = logging.getLogger("nexus-rag.main")
 
-logger = logging.getLogger(__name__)
+# Global server references
+_servicer_instance = None
+_grpc_server = None
 
-_qdrant_retriever = None
-_grpc_server_ref = None
-_grpc_loop = None
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    logger.info("nexus-rag HTTP service starting...")
-    yield
-    logger.info("nexus-rag service shutting down...")
-
-    global _grpc_server_ref, _grpc_loop
-
-    if _grpc_server_ref and _grpc_loop:
-        try:
-            future = asyncio.run_coroutine_threadsafe(
-                _grpc_server_ref.stop(grace=5),
-                _grpc_loop,
-            )
-            future.result(timeout=10)
-            logger.info("gRPC server stopped gracefully.")
-        except Exception as exc:
-            logger.warning("gRPC shutdown error: %s", exc)
-
-
-app = FastAPI(
-    title="nexus-rag",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+app = FastAPI(title="nexus-rag", version="1.0.0")
 
 
 @app.get("/health")
-async def health_check():
+def health_check():
+    """Liveness probe: verifies process is alive and responsive."""
     return {
         "status": "healthy",
         "service": "nexus-rag",
+        "timestamp": int(time.time()),
     }
 
 
 @app.get("/ready")
-async def readiness_check():
+def readiness_check(response: Response):
+    """Readiness probe: verifies vector store connection."""
     qdrant_ok = False
-
-    if _qdrant_retriever is not None:
+    if _servicer_instance is not None and _servicer_instance.qdrant is not None:
         try:
-            qdrant_ok = _qdrant_retriever.health_check()
+            qdrant_ok = _servicer_instance.qdrant.health_check()
         except Exception:
             qdrant_ok = False
 
+    if not qdrant_ok:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {
+            "status": "not_ready",
+            "service": "nexus-rag",
+            "qdrant": "disconnected",
+        }
+
     return {
-        "status": "ready" if qdrant_ok else "not_ready",
+        "status": "ready",
         "service": "nexus-rag",
-        "qdrant": "connected" if qdrant_ok else "disconnected",
+        "qdrant": "connected",
+        "collection": _servicer_instance.qdrant.collection_name,
     }
 
 
-async def serve_grpc():
-    global _grpc_server_ref
-    global _qdrant_retriever
+@app.get("/metrics")
+def metrics():
+    """Prometheus exposition format metrics."""
+    points_count = 0
+    if _servicer_instance is not None and _servicer_instance.qdrant is not None:
+        try:
+            points_count = _servicer_instance.qdrant.count_points()
+        except Exception:
+            points_count = 0
 
-    server = grpc.aio.server(
+    lines = [
+        "# HELP rag_qdrant_points_total Total vector points stored in Qdrant.",
+        "# TYPE rag_qdrant_points_total gauge",
+        f"rag_qdrant_points_total {points_count}",
+        "# HELP rag_health_status Health status of the service (1 = healthy).",
+        "# TYPE rag_health_status gauge",
+        "rag_health_status 1",
+    ]
+    return Response(content="\n".join(lines) + "\n", media_type="text/plain")
+
+
+def start_grpc_server(port: int) -> grpc.Server:
+    global _servicer_instance, _grpc_server
+    server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=GRPC_MAX_WORKERS),
         options=[
             ("grpc.max_send_message_length", 50 * 1024 * 1024),
             ("grpc.max_receive_message_length", 50 * 1024 * 1024),
-        ]
+        ],
     )
-
-    servicer = RAGServiceServicer()
-
-    _qdrant_retriever = servicer.qdrant
-
-    rag_pb2_grpc.add_RAGServiceServicer_to_server(
-        servicer,
-        server,
-    )
-
-    grpc_port = int(os.environ.get("GRPC_PORT", GRPC_PORT))
-
-    server.add_insecure_port(
-        f"0.0.0.0:{grpc_port}"
-    )
-
-    _grpc_server_ref = server
-
-    logger.info(
-        "gRPC server starting on port %s...",
-        grpc_port,
-    )
-
-    await server.start()
-
-    logger.info(
-        "gRPC server listening on port %s",
-        grpc_port,
-    )
-
-    await server.wait_for_termination()
-
-
-def start_grpc_loop():
-    global _grpc_loop
-
-    _grpc_loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(_grpc_loop)
-
-    try:
-        _grpc_loop.run_until_complete(
-            serve_grpc()
-        )
-    except Exception:
-        logger.exception("gRPC server failed")
-    finally:
-        _grpc_loop.close()
-
-
-def handle_signal(signum, frame):
-    logger.info(
-        "Received %s, shutting down...",
-        signal.Signals(signum).name,
-    )
-    raise SystemExit(0)
+    _servicer_instance = RAGServiceServicer()
+    rag_pb2_grpc.add_RAGServiceServicer_to_server(_servicer_instance, server)
+    server.add_insecure_port(f"0.0.0.0:{port}")
+    server.start()
+    _grpc_server = server
+    logger.info(f"gRPC server listening on port {port}")
+    return server
 
 
 def main():
-    signal.signal(signal.SIGTERM, handle_signal)
-    signal.signal(signal.SIGINT, handle_signal)
+    grpc_port = int(os.environ.get("GRPC_PORT", GRPC_PORT))
+    http_port = int(os.environ.get("PORT", HTTP_PORT))
 
-    grpc_thread = threading.Thread(
-        target=start_grpc_loop,
-        daemon=True,
-        name="grpc-server",
-    )
+    grpc_server = start_grpc_server(grpc_port)
 
-    grpc_thread.start()
+    def shutdown_handler(signum, frame):
+        logger.info(f"Received signal {signum}, initiating graceful shutdown...")
+        if grpc_server:
+            grpc_server.stop(grace=5).wait()
+            logger.info("gRPC server stopped.")
+        sys.exit(0)
 
-    http_port = int(
-        os.environ.get("PORT", "8080")
-    )
+    signal.signal(signal.SIGINT, shutdown_handler)
+    signal.signal(signal.SIGTERM, shutdown_handler)
 
-    logger.info(
-        "FastAPI server starting on port %s...",
-        http_port,
-    )
-
-    uvicorn.run(
-        app,
-        host="0.0.0.0",
-        port=http_port,
-        log_level="info",
-    )
+    logger.info(f"FastAPI HTTP server starting on port {http_port}...")
+    uvicorn.run(app, host="0.0.0.0", port=http_port, log_level="info")
 
 
 if __name__ == "__main__":

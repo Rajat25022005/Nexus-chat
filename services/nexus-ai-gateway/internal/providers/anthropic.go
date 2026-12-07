@@ -28,7 +28,7 @@ func NewAnthropicProvider(cfg config.ProviderConfig) *AnthropicProvider {
 	}
 }
 
-func (a *AnthropicProvider) Name() string        { return a.cfg.Name }
+func (a *AnthropicProvider) Name() string { return a.cfg.Name }
 func (a *AnthropicProvider) DefaultModel() string {
 	if len(a.cfg.Models) == 0 {
 		return ""
@@ -66,17 +66,26 @@ type anthropicResponse struct {
 	} `json:"content"`
 	Model string `json:"model"`
 	Usage struct {
-		InputTokens  int32 `json:"input_tokens"`
-		OutputTokens int32 `json:"output_tokens"`
+		InputTokens  int64 `json:"input_tokens"`
+		OutputTokens int64 `json:"output_tokens"`
 	} `json:"usage"`
 }
 
 type anthropicStreamEvent struct {
-	Type  string `json:"type"`
+	Type    string `json:"type"`
+	Message *struct {
+		Usage struct {
+			InputTokens int64 `json:"input_tokens"`
+		} `json:"usage"`
+	} `json:"message,omitempty"`
 	Delta struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type     string `json:"type"`
+		Text     string `json:"text"`
+		Thinking string `json:"thinking"`
 	} `json:"delta,omitempty"`
+	Usage *struct {
+		OutputTokens int64 `json:"output_tokens"`
+	} `json:"usage,omitempty"`
 }
 
 func (a *AnthropicProvider) Generate(ctx context.Context, model, prompt, ragContext string) (*CompletionResult, error) {
@@ -180,8 +189,15 @@ func (a *AnthropicProvider) StreamGenerate(ctx context.Context, model, prompt, r
 		return fmt.Errorf("anthropic: status %d: %s", resp.StatusCode, string(b))
 	}
 
+	var promptTokens, completionTokens, reasoningTokens int64
 	scanner := bufio.NewScanner(resp.Body)
 	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
 		line := strings.TrimSpace(scanner.Text())
 
 		if !strings.HasPrefix(line, "data: ") {
@@ -200,16 +216,42 @@ func (a *AnthropicProvider) StreamGenerate(ctx context.Context, model, prompt, r
 		}
 
 		switch event.Type {
+		case "message_start":
+			if event.Message != nil {
+				promptTokens = event.Message.Usage.InputTokens
+			}
 		case "content_block_delta":
+			if event.Delta.Thinking != "" {
+				// Estimate reasoning tokens from thinking delta if not explicitly tracked
+				reasoningTokens += int64(len(strings.Fields(event.Delta.Thinking)))
+			}
 			if event.Delta.Text != "" {
-				out <- StreamChunk{
+				select {
+				case out <- StreamChunk{
 					Delta:   event.Delta.Text,
 					IsFinal: false,
 					Model:   model,
+				}:
+				case <-ctx.Done():
+					return ctx.Err()
 				}
 			}
+		case "message_delta":
+			if event.Usage != nil {
+				completionTokens = event.Usage.OutputTokens
+			}
 		case "message_stop":
-			out <- StreamChunk{IsFinal: true, Model: model}
+			select {
+			case out <- StreamChunk{
+				IsFinal:          true,
+				Model:            model,
+				PromptTokens:     promptTokens,
+				CompletionTokens: completionTokens,
+				ReasoningTokens:  reasoningTokens,
+			}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 			return nil
 		}
 	}
@@ -218,6 +260,16 @@ func (a *AnthropicProvider) StreamGenerate(ctx context.Context, model, prompt, r
 		return fmt.Errorf("anthropic: scanner error: %w", err)
 	}
 
-	out <- StreamChunk{IsFinal: true, Model: model}
+	select {
+	case out <- StreamChunk{
+		IsFinal:          true,
+		Model:            model,
+		PromptTokens:     promptTokens,
+		CompletionTokens: completionTokens,
+		ReasoningTokens:  reasoningTokens,
+	}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	return nil
 }

@@ -1,70 +1,72 @@
 """
-gRPC service implementation for nexus-rag.
-Implements RAGService: RetrieveContext and EmbedAndStore RPCs.
+Production gRPC service implementation for nexus-rag.
+Implements RAGService:
+- RetrieveContext: Hybrid search (Dense + Sparse RRF) + Cross-Encoder Reranking
+- EmbedAndStore: Recursive chunking + Dual-vector embedding + Idempotent UUIDv5 upsert
 """
 import logging
-import torch
-import grpc
-
-
-import sys
 import os
+import sys
+import time
+from typing import List, Optional
 
-# Add proto generated paths
-sys.path.append(os.path.join(os.path.dirname(__file__), "../proto_out"))
+# Add proto_gen directory to sys.path
+proto_dirs = [
+    os.path.join(os.path.dirname(__file__), "proto_gen"),
+    os.path.join(os.path.dirname(__file__), "../proto_out"),
+]
+for d in proto_dirs:
+    if os.path.isdir(d) and d not in sys.path:
+        sys.path.insert(0, d)
 
+import grpc
 import rag_pb2
 import rag_pb2_grpc
 
+from app.core.config import (
+    DEFAULT_TOP_K,
+    RETRIEVAL_CANDIDATES,
+    RERANK_SCORE_THRESHOLD,
+    CHUNK_SIZE,
+    CHUNK_OVERLAP,
+)
 from app.embeddings.bge_m3 import BGEM3Singleton
+from app.embeddings.chunker import RecursiveTokenChunker
 from app.reranker.bge_reranker import BGERerankerSingleton
 from app.retriever.qdrant import QdrantRetriever
-from app.core.config import DEFAULT_TOP_K, RETRIEVAL_CANDIDATES, RERANK_SCORE_THRESHOLD
 
 logger = logging.getLogger(__name__)
 
 
 class RAGServiceServicer(rag_pb2_grpc.RAGServiceServicer):
-    def __init__(self):
+    def __init__(self, qdrant_retriever: Optional[QdrantRetriever] = None):
         logger.info("Initializing RAGServiceServicer...")
         self.bge_m3 = BGEM3Singleton.get_instance()
         self.reranker = BGERerankerSingleton.get_instance()
-        self.qdrant = QdrantRetriever()
+        self.qdrant = qdrant_retriever if qdrant_retriever is not None else QdrantRetriever()
+        self.chunker = RecursiveTokenChunker(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
         logger.info("RAGServiceServicer initialized successfully.")
 
     def RetrieveContext(self, request, context):
-        """
-        Full retrieval pipeline:
-        1. Validate input
-        2. Embed query (BGE-M3 dense + sparse)
-        3. Retrieve candidates from Qdrant (hybrid search)
-        4. Rerank candidates (BGE-Reranker cross-encoder)
-        5. Apply score threshold + select top_k
-        6. Return scored context chunks
-        """
+        start_time = time.perf_counter()
         try:
-            # --- Validate request ---
-            if not request.query:
+            # 1. Validate request
+            if not request.query or not request.query.strip():
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("query cannot be empty")
                 return rag_pb2.RetrieveResponse()
 
-            if not request.tenant_id:
+            if not request.tenant_id or not request.tenant_id.strip():
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
-                context.set_details("tenant_id is required")
-                return rag_pb2.RetrieveResponse()
-
-            if not request.group_id or not request.chat_id:
-                context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
-                context.set_details("group_id and chat_id are required")
+                context.set_details("tenant_id is required for multi-tenant isolation")
                 return rag_pb2.RetrieveResponse()
 
             logger.info(
-                f"RetrieveContext: query='{request.query[:60]}...' "
+                f"RetrieveContext: query='{request.query[:50]}...' "
                 f"tenant={request.tenant_id} group={request.group_id} chat={request.chat_id}"
             )
 
-            # --- 1. Embed query ---
+            # 2. Embed query (Dense + Sparse)
             try:
                 dense_vecs, sparse_vecs = self.bge_m3.embed([request.query])
             except Exception as e:
@@ -76,7 +78,7 @@ class RAGServiceServicer(rag_pb2_grpc.RAGServiceServicer):
             query_dense = dense_vecs[0]
             query_sparse = sparse_vecs[0]
 
-            # --- 2. Retrieve candidates from Qdrant (hybrid: dense + sparse RRF) ---
+            # 3. Retrieve candidates from Qdrant using hybrid search (Dense + Sparse RRF)
             try:
                 search_results = self.qdrant.retrieve(
                     query_dense=query_dense,
@@ -93,23 +95,40 @@ class RAGServiceServicer(rag_pb2_grpc.RAGServiceServicer):
                 context.set_details(f"Vector store unavailable: {e}")
                 return rag_pb2.RetrieveResponse()
 
-            # Extract content and metadata from results
+            if not search_results:
+                logger.info("No candidates found in vector store matching criteria.")
+                latency_ms = (time.perf_counter() - start_time) * 1000.0
+                return rag_pb2.RetrieveResponse(
+                    chunks=[],
+                    total_tokens=0,
+                    is_truncated=False,
+                    retrieval_latency_ms=latency_ms,
+                )
+
+            # 4. Extract candidate content & metadata
             candidates = []
-            source_users = []
+            metadata_list = []
             for res in search_results:
                 payload = getattr(res, "payload", None) or {}
                 content = payload.get("content", "")
                 if content:
                     candidates.append(content)
-                    source_users.append(payload.get("user_id", ""))
+                    metadata_list.append({
+                        "user_id": payload.get("user_id", ""),
+                        "message_id": payload.get("message_id", ""),
+                        "chunk_index": payload.get("chunk_index", 0),
+                    })
 
             if not candidates:
-                logger.info("No candidates found in vector store.")
-                return rag_pb2.RetrieveResponse(chunks=[], total_tokens=0)
+                latency_ms = (time.perf_counter() - start_time) * 1000.0
+                return rag_pb2.RetrieveResponse(
+                    chunks=[],
+                    total_tokens=0,
+                    is_truncated=False,
+                    retrieval_latency_ms=latency_ms,
+                )
 
-            logger.debug(f"Retrieved {len(candidates)} candidates from Qdrant")
-
-            # --- 3. Rerank candidates ---
+            # 5. Cross-Encoder Reranking
             try:
                 scores = self.reranker.rerank(request.query, candidates)
             except Exception as e:
@@ -118,124 +137,123 @@ class RAGServiceServicer(rag_pb2_grpc.RAGServiceServicer):
                 context.set_details(f"Reranker model error: {e}")
                 return rag_pb2.RetrieveResponse()
 
-            # --- 4. Score threshold + select top_k ---
-            scored_candidates = list(zip(scores, candidates, source_users))
-            scored_candidates.sort(key=lambda x: x[0], reverse=True)
+            # 6. Score thresholding & Top-K selection
+            scored = list(zip(scores, candidates, metadata_list))
+            scored.sort(key=lambda x: x[0], reverse=True)
+
+            effective_threshold = request.min_score if request.min_score > 0.0 else RERANK_SCORE_THRESHOLD
+            if effective_threshold > 0.0:
+                scored = [item for item in scored if item[0] >= effective_threshold]
 
             top_k = request.top_k if request.top_k > 0 else DEFAULT_TOP_K
+            selected = scored[:top_k]
 
-            # Apply score threshold if configured
-            if RERANK_SCORE_THRESHOLD > 0.0:
-                scored_candidates = [
-                    (s, c, u) for s, c, u in scored_candidates
-                    if s >= RERANK_SCORE_THRESHOLD
-                ]
-
-            selected = scored_candidates[:top_k]
-
-            # --- 5. Build response ---
+            # 7. Assemble response chunks & token estimation
             response_chunks = []
             total_tokens = 0
-
-            for score, content, user_id in selected:
-                chunk = rag_pb2.ContextChunk(
+            for score, content, meta in selected:
+                chunk_msg = rag_pb2.ContextChunk(
                     content=content,
-                    score=score,
-                    source_user_id=user_id,
+                    score=float(score),
+                    source_user_id=meta["user_id"],
+                    message_id=meta["message_id"],
+                    chunk_index=meta["chunk_index"],
                 )
-                response_chunks.append(chunk)
-                # Token estimation: ~4 chars per token (more accurate than word-based)
+                response_chunks.append(chunk_msg)
                 total_tokens += max(1, len(content) // 4)
 
+            latency_ms = (time.perf_counter() - start_time) * 1000.0
             logger.info(
                 f"RetrieveContext complete: {len(response_chunks)} chunks, "
-                f"~{total_tokens} tokens"
+                f"~{total_tokens} tokens in {latency_ms:.2f}ms"
             )
 
             return rag_pb2.RetrieveResponse(
                 chunks=response_chunks,
                 total_tokens=total_tokens,
+                is_truncated=len(scored) > top_k,
+                retrieval_latency_ms=latency_ms,
             )
 
         except Exception as e:
             logger.error(f"RetrieveContext unexpected error: {e}", exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(f"Unexpected error: {e}")
+            context.set_details(f"Internal server error: {e}")
             return rag_pb2.RetrieveResponse()
 
     def EmbedAndStore(self, request, context):
-        """
-        Embeds content and stores it in Qdrant with full metadata.
-        Called asynchronously via Pub/Sub after a message is sent.
-        """
         try:
-            # --- Validate request ---
-            if not request.content:
+            if not request.content or not request.content.strip():
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("content cannot be empty")
-                return rag_pb2.EmbedResponse(
-                    success=False, message="content cannot be empty"
-                )
+                return rag_pb2.EmbedResponse(success=False, message="content cannot be empty")
 
-            if not request.tenant_id:
+            if not request.tenant_id or not request.tenant_id.strip():
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("tenant_id is required")
-                return rag_pb2.EmbedResponse(
-                    success=False, message="tenant_id is required"
-                )
+                return rag_pb2.EmbedResponse(success=False, message="tenant_id is required")
 
-            logger.info(
-                f"EmbedAndStore: content='{request.content[:50]}...' "
-                f"tenant={request.tenant_id} user={request.user_id}"
-            )
+            # 1. Semantic Chunking
+            chunks = self.chunker.split_text(request.content)
+            if not chunks:
+                return rag_pb2.EmbedResponse(success=False, message="chunking produced empty result")
 
-            # --- Embed ---
+            chunk_texts = [c.content for c in chunks]
+
+            # 2. Batch Embedding Generation
             try:
-                dense_vecs, sparse_vecs = self.bge_m3.embed([request.content])
+                dense_vecs, sparse_vecs = self.bge_m3.embed(chunk_texts)
             except Exception as e:
                 logger.error(f"Embedding failed: {e}", exc_info=True)
                 context.set_code(grpc.StatusCode.INTERNAL)
                 context.set_details(f"Embedding model error: {e}")
-                return rag_pb2.EmbedResponse(
-                    success=False, message=f"Embedding failed: {e}"
-                )
+                return rag_pb2.EmbedResponse(success=False, message=f"Embedding error: {e}")
 
-            # --- Store in Qdrant ---
-            payload = {
-                "tenant_id": request.tenant_id,
-                "workspace_id": request.workspace_id,
-                "group_id": request.group_id,
-                "chat_id": request.chat_id,
-                "user_id": request.user_id,
-                "role": request.role,
-                "content": request.content,
-                "created_at": request.created_at,
-            }
+            # 3. Idempotent Upsert to Qdrant
+            created_at = request.created_at if request.created_at > 0 else int(time.time())
+            primary_point_id = ""
 
-            try:
-                self.qdrant.upsert_point(
-                    payload=payload,
-                    dense_vec=dense_vecs[0],
-                    sparse_vec=sparse_vecs[0],
-                )
-            except Exception as e:
-                logger.error(f"Qdrant upsert failed: {e}", exc_info=True)
-                context.set_code(grpc.StatusCode.UNAVAILABLE)
-                context.set_details(f"Vector store write failed: {e}")
-                return rag_pb2.EmbedResponse(
-                    success=False, message=f"Storage failed: {e}"
-                )
+            for i, chunk in enumerate(chunks):
+                payload = {
+                    "tenant_id": request.tenant_id,
+                    "workspace_id": request.workspace_id,
+                    "group_id": request.group_id,
+                    "chat_id": request.chat_id,
+                    "user_id": request.user_id,
+                    "role": request.role,
+                    "content": chunk.content,
+                    "created_at": created_at,
+                    "chunk_index": i,
+                    "total_chunks": len(chunks),
+                }
 
-            logger.info("EmbedAndStore completed successfully.")
+                try:
+                    point_id = self.qdrant.upsert_point(
+                        payload=payload,
+                        dense_vec=dense_vecs[i],
+                        sparse_vec=sparse_vecs[i],
+                        message_id=request.message_id,
+                        chunk_index=i,
+                    )
+                    if i == 0:
+                        primary_point_id = point_id
+                except Exception as e:
+                    logger.error(f"Qdrant write failed for chunk {i}: {e}", exc_info=True)
+                    context.set_code(grpc.StatusCode.UNAVAILABLE)
+                    context.set_details(f"Vector store write failed: {e}")
+                    return rag_pb2.EmbedResponse(success=False, message=f"Vector store error: {e}")
+
+            logger.info(
+                f"EmbedAndStore completed: {len(chunks)} chunks stored (primary point_id: {primary_point_id})"
+            )
             return rag_pb2.EmbedResponse(
                 success=True,
-                message="Successfully embedded and stored",
+                message=f"Successfully stored {len(chunks)} chunk(s)",
+                point_id=primary_point_id,
             )
 
         except Exception as e:
             logger.error(f"EmbedAndStore unexpected error: {e}", exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(f"Unexpected error: {e}")
-            return rag_pb2.EmbedResponse(
-                success=False, message=f"Unexpected error: {e}"
-            )
+            context.set_details(f"Internal server error: {e}")
+            return rag_pb2.EmbedResponse(success=False, message=f"Unexpected error: {e}")

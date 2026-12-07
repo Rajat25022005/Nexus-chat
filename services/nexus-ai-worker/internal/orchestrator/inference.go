@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -70,6 +71,17 @@ func NewOrchestrator(ragAddr, gatewayAddr, billingAddr string, db *postgres.Clie
 	}, nil
 }
 
+// NewOrchestratorWithClients allows injecting mock clients for testing.
+func NewOrchestratorWithClients(ragClient pb_rag.RAGServiceClient, gatewayClient pb_gateway.AIGatewayServiceClient, billingClient pb_billing.BillingServiceClient, db *postgres.Client, rdb *redis.Client) *Orchestrator {
+	return &Orchestrator{
+		ragClient:     ragClient,
+		gatewayClient: gatewayClient,
+		billingClient: billingClient,
+		db:            db,
+		redis:         rdb,
+	}
+}
+
 // Close gracefully closes gRPC client connections.
 func (o *Orchestrator) Close() {
 	if o.ragConn != nil {
@@ -92,6 +104,7 @@ type EmbedJob struct {
 	UserID      string `json:"user_id"`
 	Role        string `json:"role"`
 	CreatedAt   int64  `json:"created_at"`
+	MessageID   string `json:"message_id"`
 }
 
 func (o *Orchestrator) ProcessEmbed(ctx context.Context, job EmbedJob) error {
@@ -104,6 +117,7 @@ func (o *Orchestrator) ProcessEmbed(ctx context.Context, job EmbedJob) error {
 		UserId:      job.UserID,
 		Role:        job.Role,
 		CreatedAt:   job.CreatedAt,
+		MessageId:   job.MessageID,
 	})
 	return err
 }
@@ -113,7 +127,8 @@ func (o *Orchestrator) ProcessInference(ctx context.Context, job InferenceJob) e
 
 	// 1. Retrieve Recent Chat History from Database (PostgreSQL)
 	var historyStr string
-	rows, err := o.db.Pool.Query(ctx, `
+	if o.db != nil && o.db.Pool != nil {
+		rows, err := o.db.Pool.Query(ctx, `
 		SELECT m.role, m.content, COALESCE(u.display_name, u.email, 'User') as sender_name
 		FROM messages m
 		LEFT JOIN users u ON m.user_id = u.id
@@ -153,6 +168,7 @@ func (o *Orchestrator) ProcessInference(ctx context.Context, job InferenceJob) e
 				}
 			}
 		}
+	}
 	}
 
 	// 2. Retrieve Semantic Context from RAG (Qdrant)
@@ -200,6 +216,8 @@ func (o *Orchestrator) ProcessInference(ctx context.Context, job InferenceJob) e
 
 	// 3. Process Stream and publish to Redis
 	var fullResponse string
+	var modelUsed string
+	var promptTokens, completionTokens, reasoningTokens int64
 	messageID := uuid.New().String()
 
 	for {
@@ -213,6 +231,9 @@ func (o *Orchestrator) ProcessInference(ctx context.Context, job InferenceJob) e
 		}
 
 		fullResponse += chunk.Delta
+		if chunk.ModelUsed != "" {
+			modelUsed = chunk.ModelUsed
+		}
 
 		rChunk := redis.AIStreamChunk{
 			Delta:     chunk.Delta,
@@ -220,53 +241,70 @@ func (o *Orchestrator) ProcessInference(ctx context.Context, job InferenceJob) e
 			MessageID: messageID,
 		}
 
-		if pubErr := o.redis.PublishStreamChunk(ctx, job.ChatID, rChunk); pubErr != nil {
-			log.Printf("Failed to publish chunk to redis: %v", pubErr)
+		if o.redis != nil {
+			if pubErr := o.redis.PublishStreamChunk(ctx, job.ChatID, rChunk); pubErr != nil {
+				log.Printf("Failed to publish chunk to redis: %v", pubErr)
+			}
 		}
 
 		if chunk.IsFinal {
+			promptTokens = chunk.PromptTokens
+			completionTokens = chunk.CompletionTokens
+			reasoningTokens = chunk.ReasoningTokens
 			break
 		}
 	}
 
 	// 4. Save to Database
-	var pgMsgID, pgTenant, pgWorkspace, pgGroup, pgChat, pgUser pgtype.UUID
-	_ = pgMsgID.Scan(messageID)
-	_ = pgTenant.Scan(job.TenantID)
-	_ = pgWorkspace.Scan(job.WorkspaceID)
-	_ = pgGroup.Scan(job.GroupID)
-	_ = pgChat.Scan(job.ChatID)
-	if job.UserID != "" && job.UserID != "system" {
-		_ = pgUser.Scan(job.UserID)
-	}
+	if o.db != nil && o.db.Queries != nil {
+		var pgMsgID, pgTenant, pgWorkspace, pgGroup, pgChat, pgUser pgtype.UUID
+		_ = pgMsgID.Scan(messageID)
+		_ = pgTenant.Scan(job.TenantID)
+		_ = pgWorkspace.Scan(job.WorkspaceID)
+		_ = pgGroup.Scan(job.GroupID)
+		_ = pgChat.Scan(job.ChatID)
+		if job.UserID != "" && job.UserID != "system" {
+			_ = pgUser.Scan(job.UserID)
+		}
 
-	_, dbErr := o.db.Queries.InsertMessage(ctx, postgres.InsertMessageParams{
-		ID:          pgMsgID,
-		TenantID:    pgTenant,
-		WorkspaceID: pgWorkspace,
-		GroupID:     pgGroup,
-		ChatID:      pgChat,
-		UserID:      pgUser,
-		Role:        "assistant",
-		Content:     fullResponse,
-	})
+		_, dbErr := o.db.Queries.InsertMessage(ctx, postgres.InsertMessageParams{
+			ID:          pgMsgID,
+			TenantID:    pgTenant,
+			WorkspaceID: pgWorkspace,
+			GroupID:     pgGroup,
+			ChatID:      pgChat,
+			UserID:      pgUser,
+			Role:        "assistant",
+			Content:     fullResponse,
+		})
 
-
-	if dbErr != nil {
-		return fmt.Errorf("failed to save AI message to database: %w", dbErr)
+		if dbErr != nil {
+			return fmt.Errorf("failed to save AI message to database: %w", dbErr)
+		}
 	}
 
 	// 5. Report token usage to billing service (non-blocking)
 	if o.billingClient != nil {
 		go func() {
-			// Estimate tokens: prompt (~len(query)/4) + completion (~len(fullResponse)/4)
-			totalTokens := int32(len(job.Query)/4 + len(fullResponse)/4)
+			totalTokens := promptTokens + completionTokens
 			if totalTokens <= 0 {
-				totalTokens = 1
+				// Fallback to token estimation if provider did not report token counts
+				totalTokens = int64(len(job.Query)/4 + len(fullResponse)/4)
+				if totalTokens <= 0 {
+					totalTokens = 1
+				}
 			}
-			_, billingErr := o.billingClient.ReportUsage(context.Background(), &pb_billing.ReportRequest{
-				TenantId: job.TenantID,
-				Tokens:   totalTokens,
+
+			_, billingErr := o.billingClient.ReportUsage(context.Background(), &pb_billing.ReportUsageRequest{
+				TenantId:         job.TenantID,
+				Tokens:           totalTokens,
+				EventId:          uuid.New().String(),
+				ServiceName:      "nexus-ai-worker",
+				Model:            modelUsed,
+				PromptTokens:     promptTokens,
+				CompletionTokens: completionTokens,
+				ReasoningTokens:  reasoningTokens,
+				TimestampUnix:    time.Now().Unix(),
 			})
 			if billingErr != nil {
 				log.Printf("[billing] Failed to report usage for tenant %s: %v", job.TenantID, billingErr)

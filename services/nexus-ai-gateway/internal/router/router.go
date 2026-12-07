@@ -24,11 +24,11 @@ type FallbackChain struct {
 // applies circuit breakers, checks the response cache, and handles fallback.
 type ModelRouter struct {
 	chains map[string][]FallbackChain // model_hint → ordered list of (provider, model)
-	cache  *cache.ResponseCache
+	cache  cache.Cache
 }
 
 // NewModelRouter constructs the router with providers, circuit breakers, and routing rules.
-func NewModelRouter(cfg *config.Config, responseCache *cache.ResponseCache) *ModelRouter {
+func NewModelRouter(cfg *config.Config, responseCache cache.Cache) *ModelRouter {
 	// Initialize providers
 	groq := providers.NewOpenAICompatProvider(cfg.Groq)
 	gemini := providers.NewGeminiProvider(cfg.Gemini)
@@ -87,7 +87,6 @@ func NewModelRouter(cfg *config.Config, responseCache *cache.ResponseCache) *Mod
 		},
 	}
 
-
 	// Filter out unavailable providers
 	for hint, chain := range chains {
 		filtered := make([]FallbackChain, 0, len(chain))
@@ -105,11 +104,16 @@ func NewModelRouter(cfg *config.Config, responseCache *cache.ResponseCache) *Mod
 	}
 }
 
+// SetChainOverrides allows replacing fallback chains for unit/chaos testing.
+func (r *ModelRouter) SetChainOverrides(chains map[string][]FallbackChain) {
+	r.chains = chains
+}
+
 // Generate performs a non-streaming completion, trying each provider in the fallback chain.
 // It checks the cache first and populates it on a miss.
 func (r *ModelRouter) Generate(ctx context.Context, prompt, ragContext, modelHint, tenantID string) (*providers.CompletionResult, error) {
 	// 1. Check cache
-	cacheKey := cache.HashKey(prompt, ragContext, modelHint)
+	cacheKey := cache.HashKey(tenantID, prompt, ragContext, modelHint)
 	if r.cache != nil {
 		if cached := r.cache.Get(ctx, cacheKey); cached != nil {
 			log.Printf("[router] Cache HIT for tenant=%s hint=%s", tenantID, modelHint)
@@ -118,6 +122,7 @@ func (r *ModelRouter) Generate(ctx context.Context, prompt, ragContext, modelHin
 				Model:            cached.Model,
 				PromptTokens:     cached.PromptTokens,
 				CompletionTokens: cached.CompletionTokens,
+				ReasoningTokens:  cached.ReasoningTokens,
 			}, nil
 		}
 	}
@@ -134,6 +139,10 @@ func (r *ModelRouter) Generate(ctx context.Context, prompt, ragContext, modelHin
 	// 3. Try each provider in order
 	var lastErr error
 	for _, fc := range chain {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
 		log.Printf("[router] Trying %s/%s for tenant=%s", fc.Provider.Name(), fc.Model, tenantID)
 
 		result, err := fc.Breaker.Execute(func() (any, error) {
@@ -155,6 +164,7 @@ func (r *ModelRouter) Generate(ctx context.Context, prompt, ragContext, modelHin
 				Model:            completionResult.Model,
 				PromptTokens:     completionResult.PromptTokens,
 				CompletionTokens: completionResult.CompletionTokens,
+				ReasoningTokens:  completionResult.ReasoningTokens,
 			})
 		}
 
@@ -164,39 +174,113 @@ func (r *ModelRouter) Generate(ctx context.Context, prompt, ragContext, modelHin
 	return nil, fmt.Errorf("all providers failed for hint=%s: %w", modelHint, lastErr)
 }
 
-// StreamGenerate performs a streaming completion with fallback.
-// Cache is NOT used for streaming (by design — streaming is latency-sensitive).
+// StreamGenerate performs a streaming completion with pre-commit fallback.
+// If a provider fails before emitting any chunks (e.g. 429 rate limit, 503 outage, circuit breaker open),
+// the router catches the failure and immediately falls back to the next provider in the chain.
+// Once chunks begin streaming to the client, the provider is committed.
 func (r *ModelRouter) StreamGenerate(ctx context.Context, prompt, ragContext, modelHint, tenantID string, out chan<- providers.StreamChunk) error {
+	defer close(out)
+
 	chain, ok := r.chains[modelHint]
 	if !ok || len(chain) == 0 {
 		chain = r.chains[""]
 	}
 	if len(chain) == 0 {
-		close(out)
 		return fmt.Errorf("no available providers for hint=%s", modelHint)
 	}
 
 	var lastErr error
 	for _, fc := range chain {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
 		log.Printf("[router] Stream: trying %s/%s for tenant=%s", fc.Provider.Name(), fc.Model, tenantID)
 
-		// Use the circuit breaker to check if the provider is available
+		var committed bool
+
 		_, err := fc.Breaker.Execute(func() (any, error) {
-			return nil, fc.Provider.StreamGenerate(ctx, fc.Model, prompt, ragContext, out)
+			provCtx, provCancel := context.WithCancel(ctx)
+			defer provCancel()
+
+			provChan := make(chan providers.StreamChunk, 16)
+			provErrChan := make(chan error, 1)
+
+			go func() {
+				provErrChan <- fc.Provider.StreamGenerate(provCtx, fc.Model, prompt, ragContext, provChan)
+			}()
+
+			// Wait for first chunk or error
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+
+			case err := <-provErrChan:
+				if err != nil {
+					return nil, err
+				}
+				// Provider completed immediately without error. Drain remaining chunks if any.
+				for chunk := range provChan {
+					committed = true
+					select {
+					case out <- chunk:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				return nil, nil
+
+			case chunk, ok := <-provChan:
+				if !ok {
+					// Channel closed without any chunks, check error channel
+					err := <-provErrChan
+					return nil, err
+				}
+
+				// First chunk received: commit to this provider
+				committed = true
+
+				select {
+				case out <- chunk:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+
+				// Forward all subsequent chunks
+				for chunk := range provChan {
+					select {
+					case out <- chunk:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+
+				// Wait for provider completion
+				return nil, <-provErrChan
+			}
 		})
 
 		if err != nil {
 			log.Printf("[router] Stream: %s/%s failed: %v", fc.Provider.Name(), fc.Model, err)
 			lastErr = err
-			// [DESIGN LIMITATION] Fallback chain is dead code for streaming.
-			// For streaming, the channel may already be closed by the failed provider.
-			// We need a fresh channel for the next attempt — but the gRPC caller owns the channel.
-			// So we can only try the first provider for streaming. If it fails, return error.
-			break
+
+			if ctx.Err() != nil {
+				// Context was canceled by caller; abort immediately without failing over
+				return ctx.Err()
+			}
+
+			if committed {
+				// We already streamed partial data to the client, cannot cleanly fallback to another model
+				return fmt.Errorf("stream interrupted from %s: %w", fc.Provider.Name(), err)
+			}
+
+			// Pre-commit failure: retry with the next provider in chain
+			continue
 		}
 
+		// Stream succeeded
 		return nil
 	}
 
-	return fmt.Errorf("stream: provider failed for hint=%s: %w", modelHint, lastErr)
+	return fmt.Errorf("stream: all providers failed for hint=%s: %w", modelHint, lastErr)
 }

@@ -4,17 +4,21 @@ import "context"
 
 // StreamChunk represents a single token/chunk from an LLM streaming response.
 type StreamChunk struct {
-	Delta    string // Incremental text
-	IsFinal  bool   // True on the last chunk
-	Model    string // Which model produced this
+	Delta            string // Incremental text
+	IsFinal          bool   // True on the last chunk
+	Model            string // Which model produced this
+	PromptTokens     int64  // Input prompt tokens
+	CompletionTokens int64  // Output completion tokens
+	ReasoningTokens  int64  // Internal thinking tokens
 }
 
 // CompletionResult is the full response from a non-streaming call.
 type CompletionResult struct {
 	Content          string
 	Model            string
-	PromptTokens     int32
-	CompletionTokens int32
+	PromptTokens     int64
+	CompletionTokens int64
+	ReasoningTokens  int64
 }
 
 // Provider is the interface every LLM adapter must implement.

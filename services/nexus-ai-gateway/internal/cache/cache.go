@@ -7,20 +7,42 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 )
 
-// CachedResponse is the structure stored in Redis for a cache hit.
+// CachedResponse is the structure stored for a cache hit.
 type CachedResponse struct {
 	Content          string `json:"content"`
 	Model            string `json:"model"`
-	PromptTokens     int32  `json:"prompt_tokens"`
-	CompletionTokens int32  `json:"completion_tokens"`
+	PromptTokens     int64  `json:"prompt_tokens"`
+	CompletionTokens int64  `json:"completion_tokens"`
+	ReasoningTokens  int64  `json:"reasoning_tokens"`
 }
 
-// ResponseCache provides SHA-256-based prompt caching backed by Redis.
+// Cache interface implemented by both Redis and Memory caches.
+type Cache interface {
+	Get(ctx context.Context, key string) *CachedResponse
+	Set(ctx context.Context, key string, resp *CachedResponse)
+	Close() error
+}
+
+// HashKey generates a deterministic SHA-256 cache key including tenant_id for multi-tenant isolation.
+func HashKey(tenantID, prompt, ragContext, modelHint string) string {
+	h := sha256.New()
+	h.Write([]byte(tenantID))
+	h.Write([]byte("|"))
+	h.Write([]byte(prompt))
+	h.Write([]byte("|"))
+	h.Write([]byte(ragContext))
+	h.Write([]byte("|"))
+	h.Write([]byte(modelHint))
+	return "ai_cache:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// ResponseCache provides Redis-backed caching.
 type ResponseCache struct {
 	client *redis.Client
 	ttl    time.Duration
@@ -44,18 +66,6 @@ func NewResponseCache(ctx context.Context, redisURL string, ttlSeconds int) (*Re
 	}, nil
 }
 
-// HashKey generates a deterministic SHA-256 cache key from the prompt + context + model hint.
-func HashKey(prompt, ragContext, modelHint string) string {
-	h := sha256.New()
-	h.Write([]byte(prompt))
-	h.Write([]byte("|"))
-	h.Write([]byte(ragContext))
-	h.Write([]byte("|"))
-	h.Write([]byte(modelHint))
-	return "ai_cache:" + hex.EncodeToString(h.Sum(nil))
-}
-
-// Get attempts to retrieve a cached response. Returns nil if not found.
 func (c *ResponseCache) Get(ctx context.Context, key string) *CachedResponse {
 	data, err := c.client.Get(ctx, key).Bytes()
 	if err != nil {
@@ -71,7 +81,6 @@ func (c *ResponseCache) Get(ctx context.Context, key string) *CachedResponse {
 	return &cached
 }
 
-// Set stores a response in the cache with the configured TTL.
 func (c *ResponseCache) Set(ctx context.Context, key string, resp *CachedResponse) {
 	data, err := json.Marshal(resp)
 	if err != nil {
@@ -84,7 +93,59 @@ func (c *ResponseCache) Set(ctx context.Context, key string, resp *CachedRespons
 	}
 }
 
-// Close closes the Redis connection.
 func (c *ResponseCache) Close() error {
 	return c.client.Close()
+}
+
+// MemoryCache provides in-memory thread-safe caching for testing and local operation.
+type MemoryCache struct {
+	mu      sync.RWMutex
+	storage map[string]memoryEntry
+	ttl     time.Duration
+}
+
+type memoryEntry struct {
+	response *CachedResponse
+	expires  time.Time
+}
+
+func NewMemoryCache(ttl time.Duration) *MemoryCache {
+	if ttl < time.Millisecond {
+		ttl = 5 * time.Minute
+	}
+	return &MemoryCache{
+		storage: make(map[string]memoryEntry),
+		ttl:     ttl,
+	}
+}
+
+func (m *MemoryCache) Get(ctx context.Context, key string) *CachedResponse {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	entry, exists := m.storage[key]
+	if !exists {
+		return nil
+	}
+	if time.Now().After(entry.expires) {
+		return nil
+	}
+	return entry.response
+}
+
+func (m *MemoryCache) Set(ctx context.Context, key string, resp *CachedResponse) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.storage[key] = memoryEntry{
+		response: resp,
+		expires:  time.Now().Add(m.ttl),
+	}
+}
+
+func (m *MemoryCache) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.storage = make(map[string]memoryEntry)
+	return nil
 }
