@@ -109,6 +109,7 @@ services:
 
   pubsub-emulator:
     image: messagebird/gcloud-pubsub-emulator:latest
+    profiles: ["pubsub"]
     restart: unless-stopped
     command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085"]
     mem_limit: 384m
@@ -116,6 +117,7 @@ services:
 
   pubsub-init:
     image: python:3.12-alpine
+    profiles: ["pubsub"]
     restart: "no"
     depends_on:
       - pubsub-emulator
@@ -188,8 +190,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-      pubsub-init:
-        condition: service_completed_successfully
       nexus-ai-gateway:
         condition: service_started
     mem_limit: 192m

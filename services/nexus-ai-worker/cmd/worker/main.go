@@ -45,14 +45,7 @@ func main() {
 	}
 	defer orch.Close()
 
-	// 4. Initialize Pub/Sub Consumer
-	pubSubConsumer, err := consumer.NewPubSubConsumer(ctx, cfg.GCPProjectID, cfg.PubSubSubID, orch)
-	if err != nil {
-		log.Fatalf("Failed to initialize Pub/Sub consumer: %v", err)
-	}
-	defer pubSubConsumer.Close()
-
-	// 5. Start Consumers in goroutines
+	// 4. Start Redis Event Consumer (primary persistence + real-time AI trigger)
 	redisEventConsumer := consumer.NewRedisEventConsumer(dbClient, redisClient, orch)
 	go func() {
 		if err := redisEventConsumer.Start(ctx); err != nil && ctx.Err() == nil {
@@ -60,17 +53,28 @@ func main() {
 		}
 	}()
 
-	go func() {
-		if err := pubSubConsumer.Start(ctx); err != nil && ctx.Err() == nil {
-			log.Fatalf("Pub/Sub inference consumer error: %v", err)
+	// 5. Optionally initialize & start GCP Pub/Sub Consumers
+	if os.Getenv("PUBSUB_EMULATOR_HOST") != "" || os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != "" {
+		pubSubConsumer, err := consumer.NewPubSubConsumer(ctx, cfg.GCPProjectID, cfg.PubSubSubID, orch)
+		if err != nil {
+			log.Fatalf("Failed to initialize Pub/Sub consumer: %v", err)
 		}
-	}()
+		defer pubSubConsumer.Close()
 
-	go func() {
-		if err := pubSubConsumer.StartEmbedConsumer(ctx, cfg.PubSubEmbedSubID); err != nil && ctx.Err() == nil {
-			log.Fatalf("Pub/Sub embed consumer error: %v", err)
-		}
-	}()
+		go func() {
+			if err := pubSubConsumer.Start(ctx); err != nil && ctx.Err() == nil {
+				log.Fatalf("Pub/Sub inference consumer error: %v", err)
+			}
+		}()
+
+		go func() {
+			if err := pubSubConsumer.StartEmbedConsumer(ctx, cfg.PubSubEmbedSubID); err != nil && ctx.Err() == nil {
+				log.Fatalf("Pub/Sub embed consumer error: %v", err)
+			}
+		}()
+	} else {
+		log.Println("GCP Pub/Sub not configured; running with Redis nexus:events consumer only")
+	}
 
 
 	// 6. Wait for Termination Signal
