@@ -1,0 +1,52 @@
+name: Deploy Backend to AWS EC2
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'services/**'
+      - 'proto/**'
+      - 'docker-compose.prod.yml'
+      - 'Caddyfile'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check EC2 deployment secrets
+        id: check_secrets
+        env:
+          HAS_HOST: ${{ secrets.EC2_HOST != '' }}
+          HAS_KEY: ${{ secrets.EC2_SSH_KEY != '' }}
+        run: |
+          if [ "$HAS_HOST" = "true" ] && [ "$HAS_KEY" = "true" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping EC2 backend deploy — set EC2_HOST and EC2_SSH_KEY repository secrets to enable automatic backend deployment (see docs/AWS_DEPLOY.md)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy over SSH
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER || 'ubuntu' }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script_stop: true
+          script: |
+            cd /opt/nexus-chat
+            git fetch origin master
+            git reset --hard origin/master
+            docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --remove-orphans
+            docker image prune -f

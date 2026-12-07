@@ -1,88 +1,232 @@
-version: '3.9'
+# ==============================================================================
+# Nexus Chat — Low-Cost Single-VM Production Stack (AWS EC2 t4g.small / t3.small)
+# ==============================================================================
+# Optimized to run cleanly on 2 GB RAM + 4 GB swap (~$13.60/mo on AWS t4g.small).
+# Only Caddy exposes ports 80/443; all microservices and databases stay internal.
+#
+# Start core stack:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Start with local PyTorch/Qdrant RAG (requires >= 8 GB RAM, e.g. t3.large):
+#   docker compose -f docker-compose.prod.yml --env-file .env.production --profile rag up -d --build
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
-  # ── Qdrant Vector Database ──
-  # (Can be moved to a managed Qdrant Cloud cluster in the future)
-  qdrant:
-    image: qdrant/qdrant:latest
+  # ── Automatic HTTPS Reverse Proxy (Let's Encrypt) ──
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file: .env.production
     volumes:
-      - qdrant_storage:/qdrant/storage
-    restart: always
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - nexus-api
+      - nexus-socket
+    mem_limit: 128m
+    logging: *default-logging
 
-  # ── Microservices ──
+  # ── Core Data Layer (Internal Network Only) ──
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexus}
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/migrate:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nexus} -d $${POSTGRES_DB:-nexus}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    mem_limit: 384m
+    logging: *default-logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--save", "60", "1"]
+    volumes:
+      - redis_data:/data
+    mem_limit: 192m
+    logging: *default-logging
+
+  minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-16Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.production}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${CORS_ORIGIN:-https://www.nexusainow.online,https://nexusainow.online}
+    volumes:
+      - minio_storage:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_limit: 256m
+    logging: *default-logging
+
+  minio-init:
+    image: minio/mc:latest
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.production}
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+      set -e
+      until /usr/bin/mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do
+        sleep 1
+      done
+      /usr/bin/mc mb --ignore-existing local/nexus-avatars
+      /usr/bin/mc mb --ignore-existing local/nexus-attachments
+      /usr/bin/mc anonymous set download local/nexus-avatars
+      /usr/bin/mc anonymous set none local/nexus-attachments
+    logging: *default-logging
+
+  pubsub-emulator:
+    image: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    restart: unless-stopped
+    command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085
+    mem_limit: 256m
+    logging: *default-logging
+
+  pubsub-init:
+    image: python:3.12-alpine
+    restart: "no"
+    depends_on:
+      - pubsub-emulator
+    entrypoint: ["/bin/sh", "/scripts/pubsub_emulator_init.sh"]
+    environment:
+      PUBSUB_EMULATOR_HOST: pubsub-emulator:8085
+      GCP_PROJECT_ID: ${GCP_PROJECT_ID:-nexus-prod}
+    volumes:
+      - ./scripts/seed:/scripts:ro
+    logging: *default-logging
+
+  # ── Core Microservices ──
   nexus-api:
     build:
       context: ./services/nexus-api
       dockerfile: Dockerfile
-    ports:
-      - "8080:8080"
+    restart: unless-stopped
     env_file: .env.production
-    restart: always
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
+    mem_limit: 256m
+    logging: *default-logging
 
   nexus-socket:
     build:
       context: ./services/nexus-socket
       dockerfile: Dockerfile
-    ports:
-      - "3001:3001"
+    restart: unless-stopped
     env_file: .env.production
-    restart: always
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    mem_limit: 256m
+    logging: *default-logging
 
+  nexus-ai-gateway:
+    build:
+      context: .
+      dockerfile: services/nexus-ai-gateway/Dockerfile
+    restart: unless-stopped
+    env_file: .env.production
+    depends_on:
+      - redis
+    mem_limit: 192m
+    logging: *default-logging
+
+  nexus-ai-worker:
+    build:
+      context: .
+      dockerfile: services/nexus-ai-worker/Dockerfile
+    restart: unless-stopped
+    env_file: .env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      pubsub-init:
+        condition: service_completed_successfully
+      nexus-ai-gateway:
+        condition: service_started
+    mem_limit: 192m
+    logging: *default-logging
+
+  nexus-billing:
+    build:
+      context: .
+      dockerfile: services/nexus-billing/Dockerfile
+    restart: unless-stopped
+    env_file: .env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    mem_limit: 192m
+    logging: *default-logging
+
+  # ── Optional Heavy Local RAG Profile (enable on >= 8 GB RAM hosts) ──
+  qdrant:
+    image: qdrant/qdrant:latest
+    profiles: ["rag"]
+    restart: unless-stopped
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    mem_limit: 512m
+    logging: *default-logging
 
   nexus-rag:
     build:
       context: .
       dockerfile: services/nexus-rag/Dockerfile
-    ports:
-      - "50051:50051"
-      - "8000:8000"
+    profiles: ["rag"]
+    restart: unless-stopped
     env_file: .env.production
     environment:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
     depends_on:
       - qdrant
-    volumes:
-      - ./services/nexus-rag/app:/app/app
-    restart: always
-
-  nexus-ai-gateway:
-    build:
-      context: .
-      dockerfile: services/nexus-ai-gateway/Dockerfile
-    ports:
-      - "8081:8081"
-    env_file: .env.production
-    restart: always
-
-  nexus-ai-worker:
-    build:
-      context: .
-      dockerfile: services/nexus-ai-worker/Dockerfile
-    env_file: .env.production
-    restart: always
-
-  nexus-billing:
-    build:
-      context: .
-      dockerfile: services/nexus-billing/Dockerfile
-    ports:
-      - "8082:8082"
-    env_file: .env.production
-    restart: always
+    logging: *default-logging
 
 volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:
+  redis_data:
+  minio_storage:
   qdrant_storage:

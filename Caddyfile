@@ -1,0 +1,20 @@
+{$API_DOMAIN:api.nexusainow.online} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	reverse_proxy nexus-api:8080
+}
+
+{$WS_DOMAIN:ws.nexusainow.online} {
+	header {
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	reverse_proxy nexus-socket:3001
+}
