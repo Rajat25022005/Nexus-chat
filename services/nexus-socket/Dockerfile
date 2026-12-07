@@ -1,7 +1,7 @@
 # ==============================================================================
 # Stage 1: Build & Release (Debian Bookworm)
 # ==============================================================================
-FROM hexpm/elixir:1.20.4-erlang-29.0.6-debian-bookworm-20240130-slim AS builder
+FROM elixir:1.17-slim AS builder
 
 WORKDIR /app
 
@@ -34,7 +34,7 @@ RUN mix release nexus_socket --overwrite
 # ==============================================================================
 # Stage 2: Minimal Production Runtime
 # ==============================================================================
-FROM debian:bookworm-20240130-slim AS runner
+FROM debian:bookworm-slim AS runner
 
 WORKDIR /app
 
