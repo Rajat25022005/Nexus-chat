@@ -19,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
 
     steps:
       # ── Checkout ──
@@ -47,13 +46,11 @@ jobs:
           VITE_SOCKET_URL: ${{ secrets.VITE_SOCKET_URL || 'https://nexus-socket-948116821095.us-central1.run.app' }}
         run: npm run build
 
-      # ── Authenticate via GCP Workload Identity Federation ──
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
-
-      # ── Deploy to Firebase Hosting using Application Default Credentials ──
+      # ── Deploy to Firebase Hosting ──
       - name: Deploy to Firebase Hosting
-        run: npx --yes firebase-tools deploy --only hosting --project "${{ env.FIREBASE_PROJECT_ID }}" --non-interactive
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: ${{ env.FIREBASE_PROJECT_ID }}
