@@ -217,3 +217,107 @@ export function parseA2uiMessages(raw: string): Record<string, unknown>[] {
   // Fallback: extract complete balanced top-level JSON objects (handles pretty-printed or partial streams)
   return extractTopLevelObjects(trimmed)
 }
+
+const UNRESOLVED_TEMPLATE_RE = /^\$\{\/[^}]+\}$/
+
+export function isUnresolvedA2uiTemplate(value: unknown): boolean {
+  return typeof value === "string" && UNRESOLVED_TEMPLATE_RE.test(value.trim())
+}
+
+function humanizeKey(key: string): string {
+  const spaced = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+  if (!spaced) return ""
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+function collectReadableEntries(
+  obj: Record<string, unknown>,
+  entries: { label: string; value: string }[],
+  seenLabels: Set<string>
+) {
+  for (const [rawKey, rawVal] of Object.entries(obj)) {
+    if (rawVal === null || rawVal === undefined) continue
+    if (isUnresolvedA2uiTemplate(rawVal)) continue
+
+    if (typeof rawVal === "string") {
+      const clean = rawVal.trim()
+      if (!clean) continue
+      const label = humanizeKey(rawKey)
+      const dedupeKey = `${label.toLowerCase()}:${clean.toLowerCase()}`
+      if (!seenLabels.has(dedupeKey)) {
+        seenLabels.add(dedupeKey)
+        entries.push({ label, value: clean })
+      }
+      continue
+    }
+
+    if (typeof rawVal === "number" || typeof rawVal === "boolean") {
+      const clean = String(rawVal)
+      const label = humanizeKey(rawKey)
+      const dedupeKey = `${label.toLowerCase()}:${clean.toLowerCase()}`
+      if (!seenLabels.has(dedupeKey)) {
+        seenLabels.add(dedupeKey)
+        entries.push({ label, value: clean })
+      }
+      continue
+    }
+
+    if (Array.isArray(rawVal)) {
+      const items = rawVal
+        .filter((item) => item !== null && item !== undefined && !isUnresolvedA2uiTemplate(item))
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+      if (items.length === 0) continue
+      const clean = items.join(", ")
+      const label = humanizeKey(rawKey)
+      const dedupeKey = `${label.toLowerCase()}:${clean.toLowerCase()}`
+      if (!seenLabels.has(dedupeKey)) {
+        seenLabels.add(dedupeKey)
+        entries.push({ label, value: clean })
+      }
+      continue
+    }
+
+    if (isRecord(rawVal)) {
+      collectReadableEntries(rawVal, entries, seenLabels)
+    }
+  }
+}
+
+/**
+ * Turns an A2UI button/form action into a crisp human-readable chat message
+ * without raw JSON dumps, unresolved `${/...}` placeholders, or `@ai` prefixes.
+ */
+export function formatA2uiActionMessage(
+  actionName: string,
+  context?: Record<string, unknown>,
+  userMessage?: string
+): string {
+  const baseMessage = (userMessage || "").trim()
+  const lowerBase = baseMessage.toLowerCase()
+
+  const entries: { label: string; value: string }[] = []
+  if (context && isRecord(context)) {
+    collectReadableEntries(context, entries, new Set())
+  }
+
+  // Skip values already stated verbatim inside userMessage (e.g. "I vote for Monday" + day: "Monday")
+  const filteredEntries = baseMessage
+    ? entries.filter((e) => !lowerBase.includes(e.value.toLowerCase()))
+    : entries
+
+  const detailText = filteredEntries
+    .map((e) => (e.label ? `${e.label}: ${e.value}` : e.value))
+    .join(" · ")
+
+  if (baseMessage) {
+    return detailText ? `${baseMessage} · ${detailText}` : baseMessage
+  }
+
+  const cleanAction = humanizeKey(actionName || "Selected")
+  return detailText ? `${cleanAction} — ${detailText}` : cleanAction
+}
+

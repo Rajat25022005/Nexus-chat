@@ -11,7 +11,7 @@ import { basicCatalog, injectBasicCatalogStyles, setMarkdownRenderer } from "@a2
 import { renderMarkdown } from "@a2ui/markdown-it"
 import { A2uiSurface, type ReactCatalogComponent } from "@a2ui/react"
 import { Sparkles, Check, AlertCircle, ChevronDown } from "lucide-react"
-import { parseA2uiMessages } from "../lib/a2ui"
+import { parseA2uiMessages, isUnresolvedA2uiTemplate } from "../lib/a2ui"
 import { useThemeStore } from "../stores/themeStore"
 
 let a2uiRuntimeInitialized = false
@@ -166,14 +166,19 @@ const A2uiMessageBlock = memo(function A2uiMessageBlock({
 
     const subscriptions = surfaces.map((surface) =>
       surface.onAction.subscribe((action: ActionPayload) => {
-        const mergedContext: Record<string, unknown> = { ...(action.context || {}) }
+        const mergedContext: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(action.context || {})) {
+          if (!isUnresolvedA2uiTemplate(v)) {
+            mergedContext[k] = v
+          }
+        }
 
         // Include current dataModel values if the surface holds form inputs and context didn't duplicate them
         try {
           const rootData = surface.dataModel?.get("/")
           if (isNonEmptyPlainObject(rootData)) {
             for (const [k, v] of Object.entries(rootData)) {
-              if (!(k in mergedContext)) {
+              if (!(k in mergedContext) && !isUnresolvedA2uiTemplate(v)) {
                 mergedContext[k] = v
               }
             }

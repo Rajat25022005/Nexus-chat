@@ -7,6 +7,7 @@ import MessageInput from "./MessageInput"
 import ThreadPanel from "./ThreadPanel"
 import { useWorkspace } from "../context/WorkspaceContext"
 import { useCommandPaletteStore } from "../stores/commandPaletteStore"
+import { formatA2uiActionMessage } from "../lib/a2ui"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import GroupDetailsModal from "../components/GroupDetailsModal"
 import UserSearchModal from "../components/UserSearchModal"
@@ -123,11 +124,7 @@ export default function ChatLayout() {
 
   const handleA2uiAction = useCallback(
     (actionName: string, context?: Record<string, unknown>, userMessage?: string) => {
-      const hasContext = Boolean(context && Object.keys(context).length > 0)
-      const base = userMessage?.trim()
-        ? `@ai ${userMessage.trim()}`
-        : `@ai [UI Action: ${actionName}]`
-      const text = hasContext ? `${base} ${JSON.stringify(context)}` : base
+      const text = formatA2uiActionMessage(actionName, context, userMessage)
       sendMessage(text, true)
     },
     [sendMessage]
