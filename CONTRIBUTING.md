@@ -39,7 +39,7 @@ We follow the standard GitHub Fork & Pull Request workflow:
    git clone https://github.com/<your-username>/Nexus-chat.git
    cd Nexus-chat
    ```
-3. **Create a topic branch** from `main`:
+3. **Create a topic branch** from `master`:
    ```bash
    git checkout -b feat/your-feature-name
    # or
@@ -56,7 +56,7 @@ We follow the standard GitHub Fork & Pull Request workflow:
    ```bash
    git push origin feat/your-feature-name
    ```
-8. **Open a Pull Request** against the `main` branch of `Rajat25022005/Nexus-chat`. Fill out the PR template completely.
+8. **Open a Pull Request** against the `master` branch of `Rajat25022005/Nexus-chat`. Fill out the PR template completely.
 
 ---
 
@@ -64,7 +64,7 @@ We follow the standard GitHub Fork & Pull Request workflow:
 
 ### Prerequisites
 * **Docker & Docker Compose** (v20+)
-* **Go** 1.22+ (for `nexus-api` and Go microservices)
+* **Go** 1.25+ (for `nexus-api` and Go microservices)
 * **Elixir** 1.14+ & **Erlang/OTP** 25+ (for `nexus-socket`)
 * **Node.js** 20+ & **npm** (for React client)
 * **Python** 3.12+ (for `nexus-rag`)
@@ -122,6 +122,6 @@ We enforce the [Conventional Commits](https://www.conventionalcommits.org/) spec
 1. **Automated Checks**: Your PR will be validated against CI linting and automated tests.
 2. **Review**: A maintainer will review your code for design integrity, test coverage, and documentation.
 3. **Addressing Feedback**: Push additional commits to your topic branch to update the PR automatically.
-4. **Merge**: Once approved, your PR will be squash-merged into `main`.
+4. **Merge**: Once approved, your PR will be squash-merged into `master`.
 
 Thank you for helping make Nexus Chat the best open-source workplace AI platform!

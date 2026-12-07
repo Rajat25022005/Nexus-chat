@@ -1,8 +1,8 @@
 # Nexus Workplace AI
 
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
+[![CI](https://github.com/Rajat25022005/Nexus-chat/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Rajat25022005/Nexus-chat/actions/workflows/ci.yml)
 [![Architecture](https://img.shields.io/badge/architecture-polyglot_microservices-blue.svg)]()
-[![Go](https://img.shields.io/badge/Go-1.22+-00ADD8?logo=go&logoColor=white)]()
+[![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)]()
 [![Elixir](https://img.shields.io/badge/Elixir-1.14+-4B275F?logo=elixir&logoColor=white)]()
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)]()
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)]()
@@ -132,7 +132,7 @@ graph TB
 | Category | Technologies |
 |---|---|
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, GSAP, Lucide Icons, Prism, React Markdown (GFM) |
-| **Backend APIs and Workers** | Go 1.22+ (Gin, `pgx/v5`, `sqlc`, gRPC), Node.js (Socket.IO, Redis Client), Python 3.12 (PyTorch, FastAPI, gRPC) |
+| **Backend APIs and Workers** | Go 1.25+ (Gin, `pgx/v5`, `sqlc`, gRPC), Elixir 1.14+ (Phoenix OTP, Bandit), Python 3.12 (PyTorch, FastAPI, gRPC) |
 | **Databases and Caching** | PostgreSQL 16 (AlloyDB / Cloud SQL), Redis 7 (Memorystore), Qdrant Vector Database |
 | **Event Mesh** | Google Cloud Pub/Sub (`ai.inference`, `embed.messages`), Redis Pub/Sub (`room:*:ai_stream`) |
 | **AI and Embedding Models** | FlagEmbedding `BAAI/bge-m3`, `BAAI/bge-reranker-large`, Groq Llama-3.3-70B, Gemini 2.0 Flash / 1.5 Pro, Claude 3.5 Sonnet, GPT-4o |

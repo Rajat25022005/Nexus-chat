@@ -1,21 +1,84 @@
 version: 2
 updates:
-  # Backend (Python)
-  - package-ecosystem: "pip"
-    directory: "/nexus-rag"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-
-  # Frontend (Node / Vite / React)
-  - package-ecosystem: "npm"
-    directory: "/client"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 5
+
+  # Frontend (React / Vite / TypeScript)
+  - package-ecosystem: "npm"
+    directory: "/client"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      client-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Python RAG Service
+  - package-ecosystem: "pip"
+    directory: "/services/nexus-rag"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      rag-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Go Microservices
+  - package-ecosystem: "gomod"
+    directory: "/services/nexus-api"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      nexus-api-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gomod"
+    directory: "/services/nexus-ai-gateway"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      nexus-ai-gateway-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gomod"
+    directory: "/services/nexus-ai-worker"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      nexus-ai-worker-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gomod"
+    directory: "/services/nexus-billing"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      nexus-billing-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Elixir Real-Time Socket Service
+  - package-ecosystem: "mix"
+    directory: "/services/nexus-socket"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
