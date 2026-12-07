@@ -29,7 +29,7 @@ COPY lib lib
 
 # Compile application and assemble self-contained release
 RUN mix compile
-RUN mix release nexus_socket --overwrite
+RUN mix release --overwrite
 
 # ==============================================================================
 # Stage 2: Minimal Production Runtime
