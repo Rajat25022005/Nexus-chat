@@ -30,7 +30,7 @@ defmodule NexusSocket.MixProject do
       {:websock_adapter, "~> 0.5"},
       {:plug, "~> 1.16"},
       {:cors_plug, "~> 3.0"},
-      {:phoenix, "~> 1.7.14"},
+      {:phoenix, "~> 1.8.17"},
       {:phoenix_pubsub, "~> 2.1"},
       {:jason, "~> 1.4"},
       {:joken, "~> 2.6"},
