@@ -1,5 +1,6 @@
 import { useEffect, useRef, memo } from "react"
 import MessageBubble from "./MessageBubble"
+import type { A2uiActionCallback } from "./A2uiMessageBlock"
 import { MessageSquare } from "lucide-react"
 import type { Message } from "../types"
 
@@ -15,6 +16,7 @@ type Props = {
   onEdit: (messageId: string, content: string) => void
   onReact: (messageId: string, emoji: string) => void
   onOpenThread: (message: Message) => void
+  onA2uiAction?: A2uiActionCallback
 }
 
 function getLocalDayKey(iso?: string): string {
@@ -94,6 +96,7 @@ const MessageList = memo(function MessageList({
   onEdit,
   onReact,
   onOpenThread,
+  onA2uiAction,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -165,6 +168,7 @@ const MessageList = memo(function MessageList({
               onEdit={onEdit}
               onReact={(emoji) => onReact(msg.id, emoji)}
               onOpenThread={() => onOpenThread(msg)}
+              onA2uiAction={onA2uiAction}
             />
           </div>
         ))}

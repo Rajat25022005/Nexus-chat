@@ -153,6 +153,29 @@
     animation: blink 0.8s step-end infinite;
     margin-left: 1px;
   }
+
+  /* A2UI surface theme tokens mapped onto Nexus Chat palette */
+  .nexus-a2ui-surface {
+    --a2ui-color-background: rgb(var(--nexus-bg));
+    --a2ui-color-on-background: rgb(var(--nexus-text));
+    --a2ui-color-surface: rgb(var(--nexus-surface));
+    --a2ui-color-on-surface: rgb(var(--nexus-text));
+    --a2ui-color-primary: rgb(var(--nexus-primary));
+    --a2ui-color-primary-hover: rgb(var(--nexus-primary-light));
+    --a2ui-color-on-primary: #ffffff;
+    --a2ui-color-secondary: rgb(var(--nexus-surface));
+    --a2ui-color-secondary-hover: rgb(var(--nexus-hover));
+    --a2ui-color-on-secondary: rgb(var(--nexus-text));
+    --a2ui-color-border: rgb(var(--nexus-border));
+    --a2ui-border: 1px solid rgb(var(--nexus-border));
+    --a2ui-border-radius: 0.5rem;
+    --a2ui-color-input: rgb(var(--nexus-input));
+    --a2ui-color-on-input: rgb(var(--nexus-text));
+    --a2ui-font-family-title: inherit;
+    --a2ui-font-size: 0.875rem;
+    --a2ui-grid-base: 0.5rem;
+    --a2ui-line-height-body: 1.5;
+  }
 }
 
 /* Global Keyframes */

@@ -37,6 +37,8 @@ import NexusAvatar from "../components/ui/NexusAvatar"
 import NexusBadge from "../components/ui/NexusBadge"
 import NexusButton from "../components/ui/NexusButton"
 import { useThemeStore } from "../stores/themeStore"
+import A2uiMessageBlock, { type A2uiActionCallback } from "./A2uiMessageBlock"
+import { splitA2uiSegments } from "../lib/a2ui"
 import type { Message, FileAttachment } from "../types"
 
 SyntaxHighlighter.registerLanguage("javascript", js)
@@ -207,6 +209,7 @@ type Props = {
   onEdit?: (messageId: string, content: string) => void
   onReact?: (emoji: string) => void
   onOpenThread?: () => void
+  onA2uiAction?: A2uiActionCallback
 }
 
 const MessageBubble = memo(function MessageBubble({
@@ -218,6 +221,7 @@ const MessageBubble = memo(function MessageBubble({
   onEdit,
   onReact,
   onOpenThread,
+  onA2uiAction,
   isStreaming = false,
   isGrouped = false,
 }: Props) {
@@ -233,6 +237,10 @@ const MessageBubble = memo(function MessageBubble({
   const [isEditing, setIsEditing] = useState(false)
   const [editContent, setEditContent] = useState(message.content)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const aiSegments = useMemo(
+    () => (isAI ? splitA2uiSegments(message.content || "") : []),
+    [isAI, message.content]
+  )
   const [refreshedUrls, setRefreshedUrls] = useState<Record<string, string>>({})
   const menuContainerRef = useRef<HTMLDivElement>(null)
   const lightboxRef = useRef<HTMLDivElement>(null)
@@ -628,91 +636,103 @@ const MessageBubble = memo(function MessageBubble({
             </div>
           ) : isAI ? (
             <div className="max-w-none text-[14px] leading-[22px] text-nexus-text [&_pre]:m-0 [&_pre]:bg-transparent [&_p]:mb-1.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-1.5 [&_li]:mb-0.5 [&_a]:text-nexus-accent [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-nexus-border [&_blockquote]:pl-3 [&_blockquote]:text-nexus-muted">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                urlTransform={(url) => sanitizeUrl(url)}
-                components={{
-                  a({ href, children, ...props }) {
-                    const safeHref = sanitizeUrl(href)
-                    if (!safeHref || safeHref === "#") {
-                      return <span>{children}</span>
-                    }
-                    return (
-                      <a
-                        href={safeHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-nexus-accent underline underline-offset-2"
-                        {...props}
-                      >
-                        {children}
-                      </a>
-                    )
-                  },
-                  img({ src, alt, ...props }) {
-                    const safeSrc = sanitizeUrl(src)
-                    if (
-                      !safeSrc ||
-                      safeSrc.toLowerCase().endsWith(".svg") ||
-                      safeSrc.toLowerCase().includes("image/svg+xml")
-                    ) {
-                      return (
-                        <span className="text-xs text-nexus-muted italic block my-1">
-                          [Image blocked: vector SVG images are not permitted]
-                        </span>
-                      )
-                    }
-                    return (
-                      <img
-                        src={safeSrc}
-                        alt={alt || "Embedded image"}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        onClick={() => setLightboxUrl(safeSrc)}
-                        className="max-w-full max-h-72 object-contain rounded-md my-1.5 border border-nexus-border cursor-pointer hover:opacity-95 transition-opacity"
-                        {...props}
-                      />
-                    )
-                  },
-                  code({ className, children, ...props }) {
-                    const match = /language-(\w+)/.exec(className || "")
-                    const codeString = String(children).replace(/\n$/, "")
-                    return match ? (
-                      <div className="rounded-md overflow-hidden my-2 border border-nexus-border">
-                        <CodeBlockHeader language={match[1]} code={codeString} />
-                        <SyntaxHighlighter
-                          style={resolvedTheme === "light" ? oneLight : vscDarkPlus}
-                          language={match[1]}
-                          PreTag="div"
-                          codeTagProps={{ style: { background: "transparent" } }}
-                          customStyle={{
-                            margin: 0,
-                            background: "rgb(var(--nexus-surface))",
-                            borderRadius: 0,
-                            fontSize: 12.5,
-                            padding: "12px 16px",
-                          }}
-                        >
-                          {codeString}
-                        </SyntaxHighlighter>
-                      </div>
-                    ) : (
-                      <code
-                        className={
-                          className ||
-                          "bg-nexus-surface border border-nexus-border/60 rounded px-1 py-px font-mono text-[12.5px] text-nexus-text"
+              {aiSegments.map((seg, idx) =>
+                seg.type === "a2ui" ? (
+                  <A2uiMessageBlock
+                    key={`a2ui-${message.id}-${idx}`}
+                    raw={seg.raw}
+                    isStreaming={isStreaming && !seg.isComplete}
+                    onAction={onA2uiAction}
+                  />
+                ) : (
+                  <ReactMarkdown
+                    key={`md-${message.id}-${idx}`}
+                    remarkPlugins={[remarkGfm]}
+                    urlTransform={(url) => sanitizeUrl(url)}
+                    components={{
+                      a({ href, children, ...props }) {
+                        const safeHref = sanitizeUrl(href)
+                        if (!safeHref || safeHref === "#") {
+                          return <span>{children}</span>
                         }
-                        {...props}
-                      >
-                        {children}
-                      </code>
-                    )
-                  },
-                }}
-              >
-                {message.content}
-              </ReactMarkdown>
+                        return (
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-nexus-accent underline underline-offset-2"
+                            {...props}
+                          >
+                            {children}
+                          </a>
+                        )
+                      },
+                      img({ src, alt, ...props }) {
+                        const safeSrc = sanitizeUrl(src)
+                        if (
+                          !safeSrc ||
+                          safeSrc.toLowerCase().endsWith(".svg") ||
+                          safeSrc.toLowerCase().includes("image/svg+xml")
+                        ) {
+                          return (
+                            <span className="text-xs text-nexus-muted italic block my-1">
+                              [Image blocked: vector SVG images are not permitted]
+                            </span>
+                          )
+                        }
+                        return (
+                          <img
+                            src={safeSrc}
+                            alt={alt || "Embedded image"}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onClick={() => setLightboxUrl(safeSrc)}
+                            className="max-w-full max-h-72 object-contain rounded-md my-1.5 border border-nexus-border cursor-pointer hover:opacity-95 transition-opacity"
+                            {...props}
+                          />
+                        )
+                      },
+                      code({ className, children, ...props }) {
+                        const match = /language-(\w+)/.exec(className || "")
+                        const codeString = String(children).replace(/\n$/, "")
+                        return match ? (
+                          <div className="rounded-md overflow-hidden my-2 border border-nexus-border">
+                            <CodeBlockHeader language={match[1]} code={codeString} />
+                            <SyntaxHighlighter
+                              style={resolvedTheme === "light" ? oneLight : vscDarkPlus}
+                              language={match[1]}
+                              PreTag="div"
+                              codeTagProps={{ style: { background: "transparent" } }}
+                              customStyle={{
+                                margin: 0,
+                                background: "rgb(var(--nexus-surface))",
+                                borderRadius: 0,
+                                fontSize: 12.5,
+                                padding: "12px 16px",
+                              }}
+                            >
+                              {codeString}
+                            </SyntaxHighlighter>
+                          </div>
+                        ) : (
+                          <code
+                            className={
+                              className ||
+                              "bg-nexus-surface border border-nexus-border/60 rounded px-1 py-px font-mono text-[12.5px] text-nexus-text"
+                            }
+                            {...props}
+                          >
+                            {children}
+                          </code>
+                        )
+                      },
+                    }}
+                  >
+                    {seg.content}
+                  </ReactMarkdown>
+                )
+              )}
               {isStreaming && (
                 <span className="streaming-cursor" aria-hidden="true">
                   ▍

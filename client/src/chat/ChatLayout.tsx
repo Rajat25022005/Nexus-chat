@@ -121,6 +121,18 @@ export default function ChatLayout() {
     [reactToMessage]
   )
 
+  const handleA2uiAction = useCallback(
+    (actionName: string, context?: Record<string, unknown>, userMessage?: string) => {
+      const hasContext = Boolean(context && Object.keys(context).length > 0)
+      const base = userMessage?.trim()
+        ? `@ai ${userMessage.trim()}`
+        : `@ai [UI Action: ${actionName}]`
+      const text = hasContext ? `${base} ${JSON.stringify(context)}` : base
+      sendMessage(text, true)
+    },
+    [sendMessage]
+  )
+
   const handleOpenThread = useCallback(
     (message: Message) => {
       setActiveThread(message)
@@ -264,6 +276,7 @@ export default function ChatLayout() {
               onEdit={editMessage}
               onReact={handleReact}
               onOpenThread={handleOpenThread}
+              onA2uiAction={handleA2uiAction}
             />
           )}
 

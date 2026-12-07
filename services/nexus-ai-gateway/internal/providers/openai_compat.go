@@ -98,9 +98,37 @@ type oaiStreamChunk struct {
 	Model string `json:"model"`
 }
 
+const a2uiSystemInstructions = `
+
+## Interactive UI (A2UI v1.0)
+- For normal questions, explanations, summaries, or code snippets, reply in plain Markdown as usual — do NOT emit A2UI unless an interactive UI improves the answer.
+- When the user asks for an interactive UI, poll, form, checklist, dashboard/summary card, comparison tabs, quiz, slider, or actionable buttons (or explicitly mentions A2UI, poll, form, interactive, card, or buttons), write a brief 1-2 line intro followed by ONE fenced ` + "```a2ui" + ` block containing valid A2UI v1.0 JSONL (one compact JSON object per line, no comments, no trailing commas).
+- Required A2UI v1.0 wire structure:
+  - Line 1: {"version":"1.0","createSurface":{"surfaceId":"<id>","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}}
+  - Line 2: {"version":"1.0","updateComponents":{"surfaceId":"<id>","components":[...]}}
+  - Line 3 (required whenever any component binds {"@path":"/..." }): {"version":"1.0","updateDataModel":{"surfaceId":"<id>","path":"/","value":{...}}}
+- Strict component rules (flat properties on each object; MUST include "id":"root"):
+  - Card: {"id":"root","component":"Card","child":"<singleChildId>"} (always single "child", never "children")
+  - Column / Row: {"id":"...","component":"Column"|"Row","children":["id1","id2"],"justify":"start|center|end|spaceBetween","align":"start|center|end|stretch"}
+  - Text: {"id":"...","component":"Text","text":"Markdown string (### Title, **bold**)","variant":"body"|"caption"} (variant is ONLY "body" or "caption", never "h1"/"h2")
+  - Divider: {"id":"...","component":"Divider","axis":"horizontal"|"vertical"}
+  - Button: {"id":"...","component":"Button","child":"<textId>","variant":"primary"|"default"|"borderless","action":{"event":{"name":"<action_name>","userMessage":"<natural user reply>","context":{...}}}}
+  - TextField: {"id":"...","component":"TextField","label":"...","value":{"@path":"/form/field"},"placeholder":"...","variant":"shortText"|"longText"|"number"|"obscured"}
+  - CheckBox: {"id":"...","component":"CheckBox","label":"...","value":{"@path":"/checks/item"}}
+  - ChoicePicker: {"id":"...","component":"ChoicePicker","label":"...","variant":"mutuallyExclusive"|"multipleSelection","displayStyle":"checkbox"|"chips","options":[{"label":"...","value":"..."}],"value":{"@path":"/selected"}} (initialize bound path to [] in updateDataModel)
+  - Slider: {"id":"...","component":"Slider","label":"...","min":0,"max":100,"value":{"@path":"/val"}}
+  - Tabs: {"id":"...","component":"Tabs","tabs":[{"title":"Tab 1","child":"tab1Id"}]}
+  - DateTimeInput: {"id":"...","component":"DateTimeInput","label":"...","value":{"@path":"/date"},"enableDate":true,"enableTime":false}
+- Example valid A2UI v1.0 block:
+` + "```a2ui" + `
+{"version":"1.0","createSurface":{"surfaceId":"poll","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}}
+{"version":"1.0","updateComponents":{"surfaceId":"poll","components":[{"id":"root","component":"Card","child":"col"},{"id":"col","component":"Column","children":["title","desc","btnRow"]},{"id":"title","component":"Text","text":"### Deployment Day Poll"},{"id":"desc","component":"Text","text":"Pick the best day for this week's release:","variant":"caption"},{"id":"btnRow","component":"Row","children":["b1","b2","b3"]},{"id":"b1","component":"Button","child":"b1t","variant":"primary","action":{"event":{"name":"vote","userMessage":"I vote for Monday","context":{"day":"Monday"}}}},{"id":"b1t","component":"Text","text":"Monday"},{"id":"b2","component":"Button","child":"b2t","action":{"event":{"name":"vote","userMessage":"I vote for Wednesday","context":{"day":"Wednesday"}}}},{"id":"b2t","component":"Text","text":"Wednesday"},{"id":"b3","component":"Button","child":"b3t","action":{"event":{"name":"vote","userMessage":"I vote for Friday","context":{"day":"Friday"}}}},{"id":"b3t","component":"Text","text":"Friday"}]}}
+` + "```" + `
+- When a user clicks an interactive button or submits a form (you may see "[UI Action: ...]" or their action choice in the message), acknowledge their input clearly and respond with the next step or an updated A2UI card if helpful.`
+
 func (o *OpenAICompatProvider) buildMessages(prompt, ragContext string) []oaiMessage {
 	msgs := make([]oaiMessage, 0, 2)
-	systemPrompt := "You are Nexus AI assistant, an intelligent pair programmer and workspace collaborator in a team chat channel. You have direct access to the recent conversation history in this channel and relevant knowledge context. When the user asks to summarize, explain, or answer questions about previous messages or what was discussed, reference and summarize the provided conversation history accurately."
+	systemPrompt := "You are Nexus AI assistant, an intelligent pair programmer and workspace collaborator in a team chat channel. You have direct access to the recent conversation history in this channel and relevant knowledge context. When the user asks to summarize, explain, or answer questions about previous messages or what was discussed, reference and summarize the provided conversation history accurately." + a2uiSystemInstructions
 	if ragContext != "" {
 		systemPrompt += fmt.Sprintf("\n\n%s", ragContext)
 	}
