@@ -29,6 +29,6 @@ COPY --from=builder /go/bin/billing /billing
 
 USER nonroot:nonroot
 
-EXPOSE 50053 8003
+EXPOSE 8082 50053
 
 ENTRYPOINT ["/billing"]
