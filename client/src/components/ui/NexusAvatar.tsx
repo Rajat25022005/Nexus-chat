@@ -1,44 +1,61 @@
 import { cn } from "../../lib/utils"
+import { getAvatarColor, getInitials } from "../../lib/avatar"
 
 type NexusAvatarProps = {
   src?: string | null
   name?: string
-  size?: "sm" | "md" | "lg" | "xl"
+  size?: "xs" | "sm" | "md" | "lg" | "xl"
+  shape?: "circle" | "square"
   online?: boolean
   className?: string
 }
 
 const sizeMap = {
-  sm: "w-8 h-8 text-xs",
-  md: "w-10 h-10 text-sm",
-  lg: "w-16 h-16 text-lg",
-  xl: "w-24 h-24 text-2xl",
+  xs: "w-5 h-5 text-[9px]",
+  sm: "w-7 h-7 text-[11px]",
+  md: "w-9 h-9 text-xs",
+  lg: "w-14 h-14 text-base",
+  xl: "w-20 h-20 text-xl",
 }
 
 const onlineSizeMap = {
+  xs: "w-2 h-2",
   sm: "w-2.5 h-2.5",
-  md: "w-3 h-3",
-  lg: "w-3.5 h-3.5",
-  xl: "w-4 h-4",
+  md: "w-2.5 h-2.5",
+  lg: "w-3 h-3",
+  xl: "w-3.5 h-3.5",
 }
 
-export default function NexusAvatar({ src, name, size = "md", online, className }: NexusAvatarProps) {
-  const initial = name ? name.charAt(0).toUpperCase() : "?"
+export default function NexusAvatar({
+  src,
+  name,
+  size = "md",
+  shape = "circle",
+  online,
+  className,
+}: NexusAvatarProps) {
+  const initials = getInitials(name)
+  const bgColor = src ? undefined : getAvatarColor(name || "?")
 
   return (
     <div className={cn("relative inline-flex shrink-0", className)}>
       <div
         className={cn(
-          "rounded-full overflow-hidden flex items-center justify-center font-semibold",
-          "bg-gradient-to-br from-nexus-primary/30 to-purple-600/20",
-          "border-2 border-nexus-border/50",
+          "overflow-hidden flex items-center justify-center font-semibold",
+          shape === "square" ? "rounded-md" : "rounded-full",
+          src && "bg-nexus-surface",
           sizeMap[size]
         )}
+        style={bgColor ? { backgroundColor: bgColor } : undefined}
       >
         {src ? (
-          <img src={src} alt={name ? `${name}'s avatar` : "User avatar"} className="w-full h-full object-cover" />
+          <img
+            src={src}
+            alt={name ? `${name}'s avatar` : "User avatar"}
+            className="w-full h-full object-cover"
+          />
         ) : (
-          <span className="text-nexus-text/80 select-none">{initial}</span>
+          <span className="text-white select-none leading-none">{initials}</span>
         )}
       </div>
       {online !== undefined && (
@@ -46,15 +63,11 @@ export default function NexusAvatar({ src, name, size = "md", online, className 
           role="status"
           aria-label={online ? "Online" : "Offline"}
           className={cn(
-            "absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-nexus-bg",
+            "absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-nexus-sidebar",
             onlineSizeMap[size],
-            online ? "bg-emerald-500" : "bg-nexus-muted"
+            online ? "bg-nexus-success" : "bg-nexus-muted"
           )}
-        >
-          {online && (
-            <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-50" />
-          )}
-        </span>
+        />
       )}
     </div>
   )

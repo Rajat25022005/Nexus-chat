@@ -1,13 +1,35 @@
-import { useState, useCallback, useMemo } from "react"
+import { useState, useCallback, useMemo, useRef, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
-import { Settings, Plus, ChevronDown, ChevronRight, Hash, LogOut, User, Sun, Moon } from "lucide-react"
+import {
+  Settings,
+  Plus,
+  ChevronDown,
+  ChevronRight,
+  Hash,
+  LogOut,
+  User,
+  Sun,
+  Moon,
+  Search,
+  Check,
+  Link2,
+  Copy,
+  Trash2,
+  X,
+} from "lucide-react"
 import { useAuthStore } from "../stores/authStore"
 import { useThemeStore } from "../stores/themeStore"
 import { usePresenceStore } from "../stores/presenceStore"
+import { useCommandPaletteStore } from "../stores/commandPaletteStore"
+import { useWorkspace } from "../context/WorkspaceContext"
 import { decodeToken } from "../lib/token"
 import { getImageUrl } from "../api/config"
+import { getInitials } from "../lib/avatar"
 import Modal from "../components/Modal"
 import NexusAvatar from "../components/ui/NexusAvatar"
+import NexusButton from "../components/ui/NexusButton"
+import NexusInput from "../components/ui/NexusInput"
+import IconButton from "../components/ui/IconButton"
 import type { Group, DirectChat } from "../types"
 
 type Props = {
@@ -48,24 +70,56 @@ export default function Sidebar({
   userEmail,
 }: Props) {
   const navigate = useNavigate()
-  const { logout, token } = useAuthStore()
+  const { logout, token, username } = useAuthStore()
   const { resolvedTheme, toggleTheme } = useThemeStore()
   const storeOnlineUsers = usePresenceStore((s) => s.onlineUserIds)
+  const openCommandPalette = useCommandPaletteStore((s) => s.open)
+  const { profileImage } = useWorkspace()
   const activeOnlineSet = onlineUserIds || storeOnlineUsers
 
   const currentUserId = useMemo(() => {
     const decoded = decodeToken(token)
     return decoded?.user_id || decoded?.sub || ""
   }, [token])
-  const [showCreateMenu, setShowCreateMenu] = useState(false)
+
+  const activeGroup = useMemo(
+    () => groups.find((g) => g.id === activeGroupId) || groups[0] || null,
+    [groups, activeGroupId]
+  )
+
+  const [showSwitcher, setShowSwitcher] = useState(false)
+  const [copiedInvite, setCopiedInvite] = useState(false)
   const [modalType, setModalType] = useState<"group" | "chat" | "join" | null>(null)
   const [inputValue, setInputValue] = useState("")
+  const [channelsCollapsed, setChannelsCollapsed] = useState(false)
   const [dmCollapsed, setDmCollapsed] = useState(false)
+
+  const switcherRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!showSwitcher) return
+    const handleMouseDown = (e: MouseEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setShowSwitcher(false)
+      }
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowSwitcher(false)
+      }
+    }
+    window.addEventListener("mousedown", handleMouseDown)
+    window.addEventListener("keydown", handleKeyDown)
+    return () => {
+      window.removeEventListener("mousedown", handleMouseDown)
+      window.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [showSwitcher])
 
   const openModal = useCallback((type: "group" | "chat" | "join") => {
     setModalType(type)
     setInputValue("")
-    setShowCreateMenu(false)
+    setShowSwitcher(false)
   }, [])
 
   const handleModalSubmit = useCallback(() => {
@@ -76,113 +130,207 @@ export default function Sidebar({
     setModalType(null)
   }, [inputValue, modalType, onNewGroup, onNewChat, onJoinGroup])
 
+  const handleCopyInvite = useCallback((code: string) => {
+    navigator.clipboard.writeText(code)
+    setCopiedInvite(true)
+    setTimeout(() => setCopiedInvite(false), 1500)
+  }, [])
+
+  const isActivePersonal = Boolean(activeGroup?.id.startsWith("personal_"))
+  const isActiveOwner = Boolean(
+    activeGroup &&
+      ((activeGroup.owner_id && currentUserId && activeGroup.owner_id === currentUserId) ||
+        (activeGroup.user_id &&
+          (activeGroup.user_id === userEmail || (currentUserId && activeGroup.user_id === currentUserId))))
+  )
+
   return (
-    <div className="flex h-full w-[280px] md:w-[260px] flex-col border-r border-nexus-border bg-nexus-sidebar backdrop-blur-xl relative z-40">
-      {/* Header */}
-      <div className="h-14 flex items-center px-4 border-b border-nexus-border shrink-0">
-        <h2 className="text-sm font-bold tracking-tight text-nexus-text/90">Workspaces</h2>
-      </div>
+    <div className="flex h-full w-[260px] flex-col border-r border-nexus-border bg-nexus-sidebar relative z-40">
+      {/* Workspace switcher header */}
+      <div ref={switcherRef} className="h-12 px-3 border-b border-nexus-border shrink-0 flex items-center relative">
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={showSwitcher}
+          aria-label="Switch workspace"
+          onClick={() => setShowSwitcher((prev) => !prev)}
+          className="w-full h-8 px-1.5 rounded-md flex items-center gap-2 hover:bg-nexus-hover transition-colors text-left"
+        >
+          {activeGroup ? (
+            isActivePersonal ? (
+              <div className="w-5 h-5 rounded-md bg-nexus-primary text-white flex items-center justify-center shrink-0">
+                <User className="w-3 h-3" />
+              </div>
+            ) : (
+              <div className="w-5 h-5 rounded-md bg-nexus-primary text-white flex items-center justify-center text-[9px] font-semibold shrink-0 select-none">
+                {getInitials(activeGroup.name)}
+              </div>
+            )
+          ) : (
+            <div className="w-5 h-5 rounded-md bg-nexus-primary text-white flex items-center justify-center text-[10px] font-semibold shrink-0 select-none">
+              N
+            </div>
+          )}
 
-      {/* Groups & Direct Messages */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-3 scrollbar-thin">
-        {groups.length === 0 && (
-          <div className="text-center py-6 px-4">
-            <p className="text-xs text-nexus-muted">No workspaces yet</p>
-            <p className="text-[10px] text-nexus-muted/60 mt-1">Create one to get started</p>
-          </div>
-        )}
+          <span className="text-sm font-semibold text-nexus-text truncate flex-1">
+            {activeGroup ? activeGroup.name : "Nexus"}
+          </span>
+          <ChevronDown className="w-3.5 h-3.5 text-nexus-muted shrink-0" />
+        </button>
 
-        {groups.map((group) => {
-          const isPersonal = group.id.startsWith("personal_")
-          const isOwner = Boolean(
-            (group.owner_id && currentUserId && group.owner_id === currentUserId) ||
-            (group.user_id && (group.user_id === userEmail || (currentUserId && group.user_id === currentUserId)))
-          )
-          const isActive = group.id === activeGroupId
-
-          return (
-            <div key={group.id} className="mb-0.5">
-              {/* Group row */}
-              <div
-                role="button"
-                tabIndex={0}
-                aria-expanded={isActive}
-                aria-label={`Workspace ${group.name}`}
-                className={`
-                  flex items-center gap-2 rounded-lg px-2.5 py-2 cursor-pointer
-                  transition-all duration-150 group focus:outline-none focus-visible:ring-2 focus-visible:ring-nexus-primary/50
-                  ${isActive ? "bg-nexus-primary/10" : "hover:bg-nexus-hover"}
-                `}
-                onClick={() => onSelectGroup(group.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault()
+        {showSwitcher && (
+          <div
+            role="menu"
+            aria-label="Workspaces"
+            className="nx-menu absolute left-2 right-2 top-full mt-1 z-50"
+          >
+            {groups.map((group) => {
+              const isPersonal = group.id.startsWith("personal_")
+              const isCurrent = group.id === activeGroup?.id
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
                     onSelectGroup(group.id)
-                  }
-                }}
+                    setShowSwitcher(false)
+                  }}
+                  className="nx-menu-item"
+                >
+                  {isPersonal ? (
+                    <div className="w-5 h-5 rounded-md bg-nexus-surface text-nexus-muted flex items-center justify-center shrink-0">
+                      <User className="w-3 h-3" />
+                    </div>
+                  ) : (
+                    <NexusAvatar shape="square" size="xs" name={group.name} />
+                  )}
+                  <span className="truncate flex-1 text-left">{group.name}</span>
+                  {isCurrent && <Check className="w-3.5 h-3.5 text-nexus-accent shrink-0" />}
+                </button>
+              )
+            })}
+
+            {groups.length > 0 && <div className="nx-menu-separator" role="separator" />}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => openModal("group")}
+              className="nx-menu-item"
+            >
+              <Plus className="w-3.5 h-3.5 text-nexus-muted shrink-0" />
+              <span>Create workspace</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => openModal("join")}
+              className="nx-menu-item"
+            >
+              <Link2 className="w-3.5 h-3.5 text-nexus-muted shrink-0" />
+              <span>Join workspace</span>
+            </button>
+
+            {activeGroup && !isActivePersonal && activeGroup.invite_code && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => handleCopyInvite(activeGroup.invite_code!)}
+                className="nx-menu-item"
               >
-                {/* Expand/collapse chevron */}
+                {copiedInvite ? (
+                  <Check className="w-3.5 h-3.5 text-nexus-success shrink-0" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-nexus-muted shrink-0" />
+                )}
+                <span className="truncate flex-1 text-left">
+                  {copiedInvite ? (
+                    "Copied"
+                  ) : (
+                    <>
+                      Copy invite code{" "}
+                      <span className="font-mono text-nexus-muted">{activeGroup.invite_code}</span>
+                    </>
+                  )}
+                </span>
+              </button>
+            )}
+
+            {activeGroup && isActiveOwner && !isActivePersonal && (
+              <>
+                <div className="nx-menu-separator" role="separator" />
                 <button
                   type="button"
-                  aria-label={isActive ? `Collapse ${group.name}` : `Expand ${group.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    if (isActive) onSelectGroup("") // collapse
+                  role="menuitem"
+                  onClick={() => {
+                    onDeleteGroup(activeGroup.id)
+                    setShowSwitcher(false)
                   }}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  className="text-nexus-muted/50 hover:text-nexus-muted transition-colors"
+                  className="nx-menu-item-danger"
                 >
-                  {isActive ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Delete workspace</span>
                 </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
 
-                {/* Group avatar */}
-                <div
-                  className={`
-                    w-7 h-7 rounded-md flex items-center justify-center text-[10px] font-bold shrink-0
-                    ${isActive ? "bg-nexus-primary/20 text-nexus-primary" : "bg-nexus-surface text-nexus-muted"}
-                  `}
-                >
-                  {isPersonal ? <User className="w-3.5 h-3.5" /> : group.name.charAt(0).toUpperCase()}
-                </div>
+      {/* Search trigger */}
+      <div className="mx-3 mt-3">
+        <button
+          type="button"
+          onClick={openCommandPalette}
+          aria-label="Search channels, workspaces, or actions"
+          className="w-full h-8 px-2.5 rounded-md border border-nexus-border bg-nexus-input text-[13px] text-nexus-muted hover:text-nexus-text hover:border-nexus-muted/50 flex items-center gap-2 transition-colors"
+        >
+          <Search className="w-3.5 h-3.5 shrink-0" />
+          <span>Search</span>
+          <kbd className="nx-kbd ml-auto">⌘K</kbd>
+        </button>
+      </div>
 
-                {/* Group name */}
-                <span className={`text-[13px] font-medium truncate flex-1 ${isActive ? "text-nexus-primary" : "text-nexus-text/80"}`}>
-                  {group.name}
-                </span>
+      {/* Channels & Direct Messages */}
+      <div className="flex-1 overflow-y-auto px-2 py-3 scrollbar-thin space-y-4">
+        {/* Channels section */}
+        <div>
+          <div className="flex items-center justify-between px-1.5 mb-1">
+            <button
+              type="button"
+              onClick={() => setChannelsCollapsed((p) => !p)}
+              aria-label={channelsCollapsed ? "Expand Channels" : "Collapse Channels"}
+              className="flex items-center gap-1 nx-section-label hover:text-nexus-text transition-colors"
+            >
+              {channelsCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+              <span>Channels</span>
+            </button>
+            <IconButton label="Create channel" size="sm" onClick={() => openModal("chat")}>
+              <Plus className="w-3.5 h-3.5" />
+            </IconButton>
+          </div>
 
-                {/* Delete button */}
-                {isOwner && !isPersonal && (
-                  <button
-                    type="button"
-                    aria-label={`Delete workspace ${group.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onDeleteGroup(group.id)
-                    }}
-                    onKeyDown={(e) => e.stopPropagation()}
-                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus:opacity-100 text-red-400/70 hover:text-red-400 p-1 rounded transition-all"
-                    title="Delete"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-                    </svg>
-                  </button>
-                )}
-              </div>
-
-              {/* Chat list (expanded) */}
-              {isActive && (
-                <div className="ml-6 border-l border-nexus-border/30 pl-2 mt-0.5 space-y-0.5">
-                  {group.chats.map((chat) => (
+          {!channelsCollapsed && (
+            <div className="space-y-0.5">
+              {!activeGroup ? (
+                <p className="px-2 py-1 text-xs text-nexus-muted">Select a workspace</p>
+              ) : activeGroup.chats.length === 0 ? (
+                <p className="px-2 py-1 text-xs text-nexus-muted">No channels yet</p>
+              ) : (
+                activeGroup.chats.map((chat) => {
+                  const isActiveChat = chat.id === activeChatId
+                  return (
                     <div
                       key={chat.id}
                       role="button"
                       tabIndex={0}
-                      aria-selected={chat.id === activeChatId}
+                      aria-selected={isActiveChat}
                       aria-label={`Channel #${chat.title}`}
                       onClick={() => onSelectChat(chat.id)}
                       onKeyDown={(e) => {
@@ -192,145 +340,34 @@ export default function Sidebar({
                         }
                       }}
                       className={`
-                        flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[12px] cursor-pointer
-                        transition-all duration-150 group/chat focus:outline-none focus-visible:ring-2 focus-visible:ring-nexus-primary/50
-                        ${chat.id === activeChatId
-                          ? "bg-nexus-surface text-nexus-text font-medium"
-                          : "text-nexus-muted/70 hover:bg-nexus-hover/50 hover:text-nexus-text/80"
+                        flex items-center gap-2 h-8 px-2 rounded-md text-[13px] cursor-pointer
+                        transition-colors group/chat
+                        ${
+                          isActiveChat
+                            ? "bg-nexus-primary/10 text-nexus-text font-medium"
+                            : "text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text"
                         }
                       `}
                     >
-                      <Hash className="w-3 h-3 opacity-40" />
-                      <span className="truncate flex-1">{chat.title}</span>
-                      {(isOwner || isPersonal) && (
-                        <button
-                          type="button"
-                          aria-label={`Delete chat channel ${chat.title}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onDeleteChat(group.id, chat.id)
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          className="opacity-0 group-hover/chat:opacity-100 focus-visible:opacity-100 focus:opacity-100 text-red-400/60 hover:text-red-400 p-0.5 rounded transition-all"
-                          title="Delete"
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M18 6L6 18M6 6l12 12"/>
-                          </svg>
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )
-        })}
-
-        {/* Dedicated Collapsible Direct Messages Section */}
-        <div className="mt-4 pt-3 border-t border-nexus-border/30">
-          <div className="flex items-center justify-between px-2 mb-1.5">
-            <button
-              type="button"
-              onClick={() => setDmCollapsed((p) => !p)}
-              className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-nexus-muted/70 hover:text-nexus-text transition-colors"
-              aria-label={dmCollapsed ? "Expand Direct Messages" : "Collapse Direct Messages"}
-            >
-              {dmCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-              <span>Direct Messages</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenUserSearch}
-              className="p-1 rounded-md text-nexus-muted/70 hover:text-nexus-text hover:bg-nexus-surface transition-colors"
-              aria-label="New direct message"
-              title="Find people"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {!dmCollapsed && (
-            <div className="space-y-0.5">
-              {directChats.length === 0 ? (
-                <p className="px-2 py-1.5 text-[11px] text-nexus-muted/50 italic">
-                  No direct messages yet
-                </p>
-              ) : (
-                directChats.map((dc) => {
-                  const isActive = dc.chat_id === activeChatId
-                  return (
-                    <div
-                      key={dc.chat_id}
-                      role="button"
-                      tabIndex={0}
-                      aria-selected={isActive}
-                      aria-label={`Direct message with ${dc.recipient.display_name}`}
-                      onClick={() => (onSelectDirectChat ? onSelectDirectChat(dc.chat_id) : onSelectChat(dc.chat_id))}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault()
-                          if (onSelectDirectChat) onSelectDirectChat(dc.chat_id)
-                          else onSelectChat(dc.chat_id)
-                        }
-                      }}
-                      className={`
-                        flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] cursor-pointer
-                        transition-all duration-150 group/dm focus:outline-none focus-visible:ring-2 focus-visible:ring-nexus-primary/50
-                        ${isActive
-                          ? "bg-nexus-surface text-nexus-text font-medium"
-                          : "text-nexus-muted/70 hover:bg-nexus-hover/50 hover:text-nexus-text/80"
-                        }
-                      `}
-                    >
-                      {/* Avatar */}
-                      <NexusAvatar
-                        src={dc.recipient.avatar_url ? getImageUrl(dc.recipient.avatar_url) : undefined}
-                        name={dc.recipient.display_name || dc.recipient.username}
-                        size="sm"
-                        online={activeOnlineSet.has(dc.recipient.id)}
+                      <Hash
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isActiveChat ? "text-nexus-accent" : "text-nexus-muted"
+                        }`}
                       />
-
-                      {/* Name / Username */}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate leading-tight font-medium">
-                          {dc.recipient.display_name}
-                        </p>
-                        {dc.recipient.username && (
-                          <p className="text-[10px] text-nexus-muted/60 truncate font-mono">
-                            @{dc.recipient.username}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Unread badge */}
-                      {(dc.unread_count || 0) > 0 && !isActive && (
-                        <span className="px-1.5 py-0.5 text-[10px] font-bold bg-nexus-primary text-white rounded-full">
-                          {dc.unread_count}
-                        </span>
-                      )}
-
-                      {/* Delete button */}
-                      {onDeleteDirectChat && (
-                        <button
-                          type="button"
-                          aria-label={`Close chat with ${dc.recipient.display_name}`}
+                      <span className="truncate flex-1">{chat.title}</span>
+                      {(isActiveOwner || isActivePersonal) && (
+                        <IconButton
+                          label={`Delete chat channel ${chat.title}`}
+                          size="sm"
                           onClick={(e) => {
                             e.stopPropagation()
-                            onDeleteDirectChat(dc.chat_id)
+                            onDeleteChat(activeGroup.id, chat.id)
                           }}
                           onKeyDown={(e) => e.stopPropagation()}
-                          className="opacity-0 group-hover/dm:opacity-100 focus-visible:opacity-100 text-red-400/60 hover:text-red-400 p-0.5 rounded transition-all"
-                          title="Close chat"
+                          className="h-6 w-6 opacity-0 group-hover/chat:opacity-100 focus-visible:opacity-100 hover:text-nexus-danger"
                         >
-                          <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M18 6L6 18M6 6l12 12"/>
-                          </svg>
-                        </button>
+                          <X className="w-3.5 h-3.5" />
+                        </IconButton>
                       )}
                     </div>
                   )
@@ -340,153 +377,212 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* New button */}
-        <div className="relative mt-3 px-1">
-          <button
-            type="button"
-            aria-label="Create or join workspace/chat"
-            onClick={() => setShowCreateMenu((p) => !p)}
-            className="
-              flex w-full items-center justify-center gap-2
-              rounded-lg bg-nexus-primary/90 py-2 text-xs font-semibold text-white
-              hover:bg-nexus-primary hover:shadow-[0_0_15px_rgba(164,22,26,0.25)]
-              active:scale-[0.98] transition-all duration-200
-            "
-          >
-            <Plus className="w-3.5 h-3.5" />
-            New
-          </button>
+        {/* Direct Messages section */}
+        <div>
+          <div className="flex items-center justify-between px-1.5 mb-1">
+            <button
+              type="button"
+              onClick={() => setDmCollapsed((p) => !p)}
+              aria-label={dmCollapsed ? "Expand Direct Messages" : "Collapse Direct Messages"}
+              className="flex items-center gap-1 nx-section-label hover:text-nexus-text transition-colors"
+            >
+              {dmCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+              <span>Direct Messages</span>
+            </button>
+            <IconButton label="New direct message" size="sm" onClick={onOpenUserSearch}>
+              <Plus className="w-3.5 h-3.5" />
+            </IconButton>
+          </div>
 
-          {showCreateMenu && (
-            <div className="
-              absolute left-0 right-0 top-full z-10 mt-1.5
-              rounded-xl border border-nexus-border/50
-              bg-nexus-card/95 backdrop-blur-xl shadow-xl overflow-hidden
-            ">
-              {[
-                { type: "chat" as const, icon: "💬", label: "New Chat" },
-                { type: "group" as const, icon: "👥", label: "New Group" },
-                { type: "join" as const, icon: "🔗", label: "Join Group" },
-              ].map((item) => (
-                <button
-                  key={item.type}
-                  type="button"
-                  onClick={() => openModal(item.type)}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-nexus-text/80 hover:bg-nexus-primary/10 hover:text-nexus-primary transition-colors"
-                >
-                  <span aria-hidden="true">{item.icon}</span> {item.label}
-                </button>
-              ))}
+          {!dmCollapsed && (
+            <div className="space-y-0.5">
+              {directChats.length === 0 ? (
+                <p className="px-2 py-1 text-xs text-nexus-muted">No conversations yet</p>
+              ) : (
+                directChats.map((dc) => {
+                  const isActive = dc.chat_id === activeChatId
+                  const hasUnread = (dc.unread_count || 0) > 0 && !isActive
+                  return (
+                    <div
+                      key={dc.chat_id}
+                      role="button"
+                      tabIndex={0}
+                      aria-selected={isActive}
+                      aria-label={`Direct message with ${dc.recipient.display_name}`}
+                      title={dc.recipient.username ? `@${dc.recipient.username}` : undefined}
+                      onClick={() =>
+                        onSelectDirectChat ? onSelectDirectChat(dc.chat_id) : onSelectChat(dc.chat_id)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault()
+                          if (onSelectDirectChat) onSelectDirectChat(dc.chat_id)
+                          else onSelectChat(dc.chat_id)
+                        }
+                      }}
+                      className={`
+                        flex items-center gap-2 h-8 px-2 rounded-md text-[13px] cursor-pointer
+                        transition-colors group/dm
+                        ${
+                          isActive
+                            ? "bg-nexus-primary/10 text-nexus-text font-medium"
+                            : "text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text"
+                        }
+                      `}
+                    >
+                      <NexusAvatar
+                        src={dc.recipient.avatar_url ? getImageUrl(dc.recipient.avatar_url) : undefined}
+                        name={dc.recipient.display_name || dc.recipient.username}
+                        size="xs"
+                        online={activeOnlineSet.has(dc.recipient.id)}
+                      />
+
+                      <span className={`truncate flex-1 ${hasUnread ? "font-semibold text-nexus-text" : ""}`}>
+                        {dc.recipient.display_name}
+                      </span>
+
+                      {hasUnread && (
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-nexus-primary text-white text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0">
+                          {dc.unread_count}
+                        </span>
+                      )}
+
+                      {onDeleteDirectChat && (
+                        <IconButton
+                          label={`Close chat with ${dc.recipient.display_name}`}
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onDeleteDirectChat(dc.chat_id)
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          className="h-6 w-6 opacity-0 group-hover/dm:opacity-100 focus-visible:opacity-100 hover:text-nexus-danger"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </IconButton>
+                      )}
+                    </div>
+                  )
+                })
+              )}
             </div>
           )}
         </div>
-
-        {/* Invite Code (share) */}
-        {activeGroupId && !activeGroupId.startsWith("personal") && (() => {
-          const group = groups.find((g) => g.id === activeGroupId)
-          const inviteCode = group?.invite_code
-          if (!inviteCode) return null
-          return (
-            <div className="mt-4 mx-1 p-2.5 rounded-lg bg-nexus-card/40 border border-nexus-border/30">
-              <p className="text-[9px] uppercase tracking-wider text-nexus-muted/60 font-semibold mb-1">
-                Invite Code (click to copy)
-              </p>
-              <button
-                type="button"
-                aria-label={`Copy invite code ${inviteCode}`}
-                className="text-sm font-mono font-bold text-nexus-primary/80 hover:text-nexus-primary transition-colors cursor-pointer select-all tracking-widest text-left"
-                onClick={() => navigator.clipboard.writeText(inviteCode)}
-              >
-                {inviteCode}
-              </button>
-            </div>
-          )
-        })()}
       </div>
 
       {/* Footer */}
-      <div className="shrink-0 p-2.5 border-t border-nexus-border">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-label="Open settings"
-            onClick={() => navigate("/settings")}
-            className="flex-1 flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text transition-all"
-          >
-            <Settings className="w-3.5 h-3.5" />
-            Settings
-          </button>
-          <button
-            type="button"
-            aria-label={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
-            onClick={toggleTheme}
-            className="p-2 rounded-lg text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text transition-all"
-            title={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
-          >
-            {resolvedTheme === "dark" ? (
-              <Sun className="w-3.5 h-3.5 hover:text-amber-400 transition-colors" />
-            ) : (
-              <Moon className="w-3.5 h-3.5 hover:text-indigo-600 transition-colors" />
+      <div className="shrink-0 p-2 border-t border-nexus-border flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => navigate("/profile")}
+          aria-label="Open profile"
+          className="flex-1 min-w-0 flex items-center gap-2 px-1.5 py-1 rounded-md hover:bg-nexus-hover transition-colors text-left"
+        >
+          <NexusAvatar
+            src={profileImage ? getImageUrl(profileImage) : undefined}
+            name={username || userEmail || "User"}
+            size="sm"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-medium text-nexus-text truncate leading-tight">
+              {username || userEmail || "User"}
+            </p>
+            {userEmail && username && (
+              <p className="text-[11px] text-nexus-muted truncate leading-tight">{userEmail}</p>
             )}
-          </button>
-          <button
-            type="button"
-            aria-label="Sign out of account"
-            onClick={() => { logout(); navigate("/login") }}
-            className="flex items-center justify-center p-2 rounded-lg text-nexus-muted hover:bg-red-500/10 hover:text-red-500 dark:hover:text-red-400 transition-all"
-            title="Log out"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          </div>
+        </button>
+
+        <IconButton
+          size="sm"
+          label={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
+          onClick={toggleTheme}
+        >
+          {resolvedTheme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </IconButton>
+
+        <IconButton size="sm" label="Open settings" onClick={() => navigate("/settings")}>
+          <Settings className="w-4 h-4" />
+        </IconButton>
+
+        <IconButton
+          size="sm"
+          label="Sign out of account"
+          onClick={() => {
+            logout()
+            navigate("/login")
+          }}
+          className="hover:text-nexus-danger"
+        >
+          <LogOut className="w-4 h-4" />
+        </IconButton>
       </div>
 
-      {/* Modal */}
+      {/* Create / Join Modal */}
       <Modal
         isOpen={!!modalType}
         onClose={() => setModalType(null)}
+        size="sm"
         title={
-          modalType === "group" ? "Create New Group" :
-          modalType === "chat" ? "Create New Chat" :
-          modalType === "join" ? "Join Group" : ""
+          modalType === "group"
+            ? "Create Workspace"
+            : modalType === "chat"
+            ? "Create Channel"
+            : modalType === "join"
+            ? "Join Workspace"
+            : ""
+        }
+        footer={
+          <>
+            <NexusButton variant="secondary" onClick={() => setModalType(null)}>
+              Cancel
+            </NexusButton>
+            <NexusButton
+              variant="primary"
+              disabled={!inputValue.trim()}
+              onClick={handleModalSubmit}
+            >
+              {modalType === "join" ? "Join" : "Create"}
+            </NexusButton>
+          </>
         }
       >
-        <div className="flex flex-col gap-4">
+        <div className="space-y-3">
           {modalType === "join" && (
-            <p className="text-sm text-nexus-muted">Enter the invite code shared by the group admin (e.g. NX7K-Q2R9).</p>
+            <p className="text-[13px] text-nexus-muted">
+              Enter the invite code shared by a workspace admin (e.g. NX7K-Q2R9).
+            </p>
           )}
-          <input
+          <NexusInput
             autoFocus
             type="text"
             aria-label={
-              modalType === "group" ? "Group Name" :
-              modalType === "chat" ? "Chat Title" : "Invite Code"
+              modalType === "group"
+                ? "Group Name"
+                : modalType === "chat"
+                ? "Chat Title"
+                : "Invite Code"
             }
-            className="w-full rounded-xl bg-nexus-bg border border-nexus-border px-4 py-3 text-nexus-text text-sm focus:border-nexus-primary/50 focus:outline-none focus:ring-[3px] focus:ring-nexus-primary/10 transition-all"
             placeholder={
-              modalType === "group" ? "Group Name..." :
-              modalType === "chat" ? "Chat Title..." : "Invite Code (e.g. NX7K-Q2R9)"
+              modalType === "group"
+                ? "Workspace name..."
+                : modalType === "chat"
+                ? "Channel name..."
+                : "Invite code (e.g. NX7K-Q2R9)"
             }
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleModalSubmit()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                handleModalSubmit()
+              }
+            }}
           />
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setModalType(null)}
-              className="px-4 py-2 rounded-xl text-sm text-nexus-muted hover:bg-nexus-bg transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleModalSubmit}
-              className="px-4 py-2 rounded-xl text-sm bg-nexus-primary text-white hover:brightness-110 transition-all font-medium"
-            >
-              {modalType === "join" ? "Join" : "Create"}
-            </button>
-          </div>
         </div>
       </Modal>
     </div>

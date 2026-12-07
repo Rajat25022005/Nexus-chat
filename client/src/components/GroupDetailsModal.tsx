@@ -1,6 +1,9 @@
-import { useMemo, useCallback } from "react"
+import { useMemo, useCallback, useState } from "react"
+import { Copy, Check } from "lucide-react"
 import Modal from "./Modal"
 import NexusAvatar from "./ui/NexusAvatar"
+import NexusButton from "./ui/NexusButton"
+import NexusBadge from "./ui/NexusBadge"
 import { useAuthStore } from "../stores/authStore"
 import { decodeToken } from "../lib/token"
 import type { Group } from "../types"
@@ -16,9 +19,17 @@ type Props = {
 }
 
 export default function GroupDetailsModal({
-  isOpen, onClose, group, currentUserEmail, currentUserId: propUserId, onLeave, onRemoveMember,
+  isOpen,
+  onClose,
+  group,
+  currentUserEmail,
+  currentUserId: propUserId,
+  onLeave,
+  onRemoveMember,
 }: Props) {
   const { token } = useAuthStore()
+  const [copied, setCopied] = useState(false)
+
   const currentUserId = useMemo(() => {
     if (propUserId) return propUserId
     const decoded = decodeToken(token)
@@ -27,7 +38,8 @@ export default function GroupDetailsModal({
 
   const isOwner = Boolean(
     (group.owner_id && currentUserId && group.owner_id === currentUserId) ||
-    (group.user_id && (group.user_id === currentUserEmail || (currentUserId && group.user_id === currentUserId)))
+      (group.user_id &&
+        (group.user_id === currentUserEmail || (currentUserId && group.user_id === currentUserId)))
   )
   const isPersonal = group.id.startsWith("personal_")
 
@@ -35,11 +47,17 @@ export default function GroupDetailsModal({
     (memberEmail: string) => {
       if (
         group.user_id &&
-        (group.user_id === memberEmail || (currentUserId && group.user_id === currentUserId && memberEmail === currentUserEmail))
+        (group.user_id === memberEmail ||
+          (currentUserId && group.user_id === currentUserId && memberEmail === currentUserEmail))
       ) {
         return true
       }
-      if (group.owner_id && currentUserId && group.owner_id === currentUserId && memberEmail === currentUserEmail) {
+      if (
+        group.owner_id &&
+        currentUserId &&
+        group.owner_id === currentUserId &&
+        memberEmail === currentUserEmail
+      ) {
         return true
       }
       return false
@@ -47,75 +65,93 @@ export default function GroupDetailsModal({
     [group.owner_id, group.user_id, currentUserId, currentUserEmail]
   )
 
+  const handleCopyInvite = useCallback(() => {
+    if (!group.invite_code) return
+    navigator.clipboard.writeText(group.invite_code)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }, [group.invite_code])
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Group Details">
+    <Modal isOpen={isOpen} onClose={onClose} title="Group Details" size="md">
       <div className="flex flex-col gap-5">
         {/* Group header */}
-        <div className="bg-nexus-surface/60 p-4 rounded-xl border border-nexus-border/30">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-base font-bold">{group.name}</h3>
+        <div className="p-4 rounded-lg border border-nexus-border bg-nexus-surface space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-[15px] font-semibold text-nexus-text truncate">{group.name}</h3>
             {!isPersonal && !isOwner && (
-              <button
-                type="button"
+              <NexusButton
+                variant="danger"
+                size="sm"
                 aria-label={`Exit group ${group.name}`}
-                onClick={() => { onLeave(group.id); onClose() }}
-                className="px-3 py-1.5 bg-red-500/10 text-red-400/80 hover:bg-red-500/20 rounded-lg text-xs transition-all border border-red-500/20 font-medium"
+                onClick={() => {
+                  onLeave(group.id)
+                  onClose()
+                }}
               >
                 Exit Group
-              </button>
+              </NexusButton>
             )}
-            {isOwner && !isPersonal && (
-              <span className="text-[10px] text-nexus-muted italic bg-nexus-card px-2 py-1 rounded-md">Owner</span>
-            )}
+            {isOwner && !isPersonal && <NexusBadge variant="outline">Owner</NexusBadge>}
           </div>
+
           {group.invite_code && (
             <button
               type="button"
               aria-label={`Copy invite code ${group.invite_code}`}
-              className="w-full flex items-center gap-2 bg-nexus-bg/60 rounded-lg px-3 py-2 cursor-pointer hover:bg-nexus-bg/80 transition-colors border border-nexus-border/20 text-left"
-              onClick={() => navigator.clipboard.writeText(group.invite_code!)}
+              className="w-full flex items-center gap-2 rounded-md bg-nexus-card border border-nexus-border px-3 py-2 cursor-pointer hover:bg-nexus-hover transition-colors text-left"
+              onClick={handleCopyInvite}
               title="Click to copy invite code"
             >
-              <span className="text-[9px] uppercase tracking-wider text-nexus-muted/60 font-semibold">Invite Code</span>
-              <span className="text-sm font-mono font-bold text-nexus-primary tracking-widest">{group.invite_code}</span>
-              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-nexus-muted/40 ml-auto" aria-hidden="true">
-                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
-              </svg>
+              <span className="text-xs text-nexus-muted">Invite code</span>
+              <span className="text-[13px] font-mono font-semibold text-nexus-text tabular-nums">
+                {group.invite_code}
+              </span>
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-nexus-success ml-auto" aria-hidden="true" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-nexus-muted ml-auto" aria-hidden="true" />
+              )}
             </button>
           )}
         </div>
 
         {/* Members */}
         <div>
-          <h4 className="text-[10px] font-semibold text-nexus-primary uppercase tracking-wider mb-2.5">
-            Members ({(group.members || []).length})
+          <h4 className="nx-section-label mb-2 tabular-nums">
+            Members · {(group.members || []).length}
           </h4>
-          <div className="max-h-52 overflow-y-auto space-y-1 scrollbar-thin">
+          <div className="max-h-56 overflow-y-auto space-y-0.5 scrollbar-thin">
             {(group.members || []).map((member) => (
               <div
                 key={member}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-nexus-input/50 hover:bg-nexus-hover/50 transition-all group/member"
+                className="flex items-center justify-between h-12 px-2 rounded-md hover:bg-nexus-hover transition-colors group/member gap-2"
               >
-                <div className="flex items-center gap-2.5 overflow-hidden">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <NexusAvatar name={member} size="sm" />
-                  <div className="flex flex-col min-w-0">
-                    <span className={`text-sm truncate ${member === currentUserEmail ? "font-semibold text-nexus-text" : "text-nexus-text/70"}`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`text-[13px] truncate ${
+                        member === currentUserEmail
+                          ? "font-medium text-nexus-text"
+                          : "text-nexus-text"
+                      }`}
+                    >
                       {member === currentUserEmail ? `${member} (You)` : member}
                     </span>
-                    {checkIsMemberOwner(member) && (
-                      <span className="text-[9px] text-nexus-primary/70">Owner</span>
-                    )}
+                    {checkIsMemberOwner(member) && <NexusBadge variant="outline">Owner</NexusBadge>}
                   </div>
                 </div>
                 {isOwner && member !== currentUserEmail && (
-                  <button
-                    type="button"
+                  <NexusButton
+                    variant="ghost"
+                    size="sm"
                     aria-label={`Remove member ${member}`}
                     onClick={() => onRemoveMember(group.id, member)}
-                    className="opacity-0 group-hover/member:opacity-100 focus-visible:opacity-100 focus:opacity-100 text-red-400/60 hover:text-red-400 text-[10px] px-2 py-1 rounded-md hover:bg-red-500/10 transition-all"
+                    className="opacity-0 group-hover/member:opacity-100 focus-visible:opacity-100 text-nexus-danger hover:text-nexus-danger hover:bg-nexus-danger/10"
                   >
                     Remove
-                  </button>
+                  </NexusButton>
                 )}
               </div>
             ))}

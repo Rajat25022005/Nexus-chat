@@ -1,31 +1,24 @@
 import { useState, useEffect, useRef } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, Link } from "react-router-dom"
 import { useAuthStore } from "../stores/authStore"
 import { updateProfile } from "../api/auth"
-import { ArrowRight, Camera, Check, User, Briefcase } from "lucide-react"
-import AmbientBackground from "../components/AmbientBackground"
+import { ArrowRight, Check, CheckCircle2 } from "lucide-react"
 import NexusButton from "../components/ui/NexusButton"
 import NexusInput from "../components/ui/NexusInput"
+import NexusAvatar from "../components/ui/NexusAvatar"
+import Card from "../components/ui/Card"
 import gsap from "gsap"
 
-const CONFETTI_PARTICLES = Array.from({ length: 20 }, (_, i) => ({
-  left: `${(i * 37) % 100}%`,
-  color: ["#A4161A", "#EDEDED", "#C41E22", "#9CA3AF"][i % 4],
-  duration: `${1.5 + ((i * 0.17) % 1.2)}s`,
-  delay: `${(i * 0.09) % 0.5}s`,
-  rotation: `rotate(${(i * 67) % 360}deg)`,
-}))
-
 const steps = [
-  { id: "profile", label: "Profile", icon: User },
-  { id: "workspace", label: "Workspace", icon: Briefcase },
-  { id: "done", label: "Done", icon: Check },
+  { id: "profile", label: "Profile" },
+  { id: "workspace", label: "Workspace" },
+  { id: "done", label: "Complete" },
 ]
 
 const teamSizes = [
   { label: "Just me", value: "1" },
-  { label: "2-10", value: "2-10" },
-  { label: "11-50", value: "11-50" },
+  { label: "2–10", value: "2-10" },
+  { label: "11–50", value: "11-50" },
   { label: "50+", value: "50+" },
 ]
 
@@ -46,7 +39,6 @@ export default function Onboarding() {
   const [error, setError] = useState("")
 
   const contentRef = useRef<HTMLDivElement>(null)
-  const confettiRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     document.title = "Welcome — Nexus Chat"
@@ -59,8 +51,8 @@ export default function Onboarding() {
     const ctx = gsap.context(() => {
       gsap.fromTo(
         contentRef.current,
-        { opacity: 0, y: 20 },
-        { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }
+        { opacity: 0 },
+        { opacity: 1, duration: 0.15, ease: "power2.out" }
       )
     })
 
@@ -88,7 +80,6 @@ export default function Onboarding() {
       try {
         if (!token) throw new Error("Not authenticated")
         await updateProfile(username, undefined, fullName, bio)
-        // Store workspace preference (could be sent to API)
         setStep(2)
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : "Failed to save profile")
@@ -105,236 +96,218 @@ export default function Onboarding() {
   }
 
   return (
-    <div className="min-h-screen bg-nexus-bg text-nexus-text flex flex-col items-center justify-center p-4 relative isolate">
-      <AmbientBackground />
+    <div className="min-h-screen bg-nexus-bg text-nexus-text flex flex-col">
+      {/* Brand header */}
+      <header className="h-14 px-6 flex items-center shrink-0">
+        <Link to="/chat" className="inline-flex items-center gap-2.5">
+          <div className="w-6 h-6 rounded-md bg-nexus-primary flex items-center justify-center">
+            <img src="/nexus.svg" alt="Nexus" className="w-4 h-4" />
+          </div>
+          <span className="text-[15px] font-semibold text-nexus-text">Nexus</span>
+        </Link>
+      </header>
 
-      {/* Progress Bar */}
-      <div className="w-full max-w-md mb-8 relative z-10">
-        <div className="flex items-center justify-between relative">
-          {/* Connecting line */}
-          <div className="absolute top-5 left-0 right-0 h-0.5 bg-nexus-border/50">
+      <main id="main-content" className="flex-1 flex flex-col items-center justify-center p-4 pb-12">
+        {/* Progress bar */}
+        <div className="w-full max-w-lg mb-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-medium text-nexus-muted tabular-nums">
+              Step {step + 1} of 3
+            </span>
+            <span className="text-xs text-nexus-muted">{steps[step].label}</span>
+          </div>
+          <div className="h-1 w-full rounded-full bg-nexus-surface overflow-hidden">
             <div
-              className="h-full bg-nexus-primary transition-all duration-500 ease-out"
-              style={{ width: `${(step / (steps.length - 1)) * 100}%` }}
+              className="h-full rounded-full bg-nexus-primary transition-[width] duration-150"
+              style={{ width: `${((step + 1) / steps.length) * 100}%` }}
             />
           </div>
-          {steps.map((s, i) => {
-            const Icon = s.icon
-            const isActive = i === step
-            const isDone = i < step
-            return (
-              <div key={s.id} className="flex flex-col items-center gap-2 relative z-10">
-                <div
-                  className={`w-10 h-10 rounded-full flex items-center justify-center border-2 transition-all duration-300 ${
-                    isActive
-                      ? "bg-nexus-primary border-nexus-primary shadow-[0_0_15px_rgba(164,22,26,0.3)] scale-110"
-                      : isDone
-                      ? "bg-nexus-primary border-nexus-primary"
-                      : "bg-nexus-card border-nexus-border"
-                  }`}
-                >
-                  {isDone ? (
-                    <Check className="w-5 h-5 text-white" />
-                  ) : (
-                    <Icon className={`w-4 h-4 ${isActive ? "text-white" : "text-nexus-muted"}`} />
-                  )}
-                </div>
-                <span
-                  className={`text-[10px] font-medium uppercase tracking-wider transition-colors ${
-                    isActive ? "text-nexus-primary" : isDone ? "text-nexus-text" : "text-nexus-muted"
-                  }`}
-                >
-                  {s.label}
-                </span>
-              </div>
-            )
-          })}
         </div>
-      </div>
 
-      {/* Content */}
-      <div ref={contentRef} className="w-full max-w-[440px] relative z-10">
-        <div className="rounded-2xl border border-nexus-border/50 bg-nexus-card/60 backdrop-blur-xl p-8 shadow-lg">
-          {step === 0 && (
-            <>
-              <h2 className="text-xl font-bold mb-1">Set up your profile</h2>
-              <p className="text-sm text-nexus-muted mb-6">Tell us a bit about yourself.</p>
+        {/* Content */}
+        <div ref={contentRef} className="w-full max-w-lg">
+          <Card className="p-6">
+            {step === 0 && (
+              <>
+                <h2 className="text-xl font-semibold text-nexus-text mb-1">
+                  Set up your profile
+                </h2>
+                <p className="text-sm text-nexus-muted mb-5">
+                  Tell us a bit about yourself.
+                </p>
 
-              {/* Avatar upload placeholder */}
-              <div className="flex justify-center mb-6">
-                <div className="relative group cursor-pointer">
-                  <div className="w-24 h-24 rounded-full bg-gradient-to-br from-nexus-primary/30 to-purple-600/20 flex items-center justify-center border-2 border-nexus-border/50 group-hover:border-nexus-primary/40 transition-all">
-                    <User className="w-10 h-10 text-nexus-muted" />
-                  </div>
-                  <div className="absolute inset-0 rounded-full bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Camera className="w-5 h-5 text-white" />
-                  </div>
-                </div>
-              </div>
-
-              {error && (
-                <div className="mb-4 text-sm text-red-400 bg-red-500/5 border border-red-500/10 rounded-xl px-3 py-2">
-                  {error}
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <NexusInput
-                  label="Username *"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="your_username"
-                />
-                <NexusInput
-                  label="Full Name *"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="John Doe"
-                />
-                <div>
-                  <label className="block text-[11px] font-medium uppercase tracking-wider text-nexus-muted mb-1.5">
-                    Bio <span className="text-nexus-muted/50">(optional)</span>
-                  </label>
-                  <textarea
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    maxLength={160}
-                    placeholder="Tell us about yourself..."
-                    className="w-full rounded-xl bg-nexus-input border border-nexus-border px-4 py-2.5 text-nexus-text text-sm placeholder:text-nexus-muted/60 outline-none focus:border-nexus-primary/50 focus:ring-[3px] focus:ring-nexus-primary/10 transition-all resize-none h-20"
-                  />
-                  <p className="text-[10px] text-nexus-muted mt-1 text-right">{bio.length}/160</p>
-                </div>
-              </div>
-
-              <div className="mt-6">
-                <NexusButton fullWidth onClick={handleContinue} className="gap-2">
-                  Continue <ArrowRight className="w-4 h-4" />
-                </NexusButton>
-              </div>
-            </>
-          )}
-
-          {step === 1 && (
-            <>
-              <h2 className="text-xl font-bold mb-1">Your workspace</h2>
-              <p className="text-sm text-nexus-muted mb-6">Customize your team's space.</p>
-
-              {error && (
-                <div className="mb-4 text-sm text-red-400 bg-red-500/5 border border-red-500/10 rounded-xl px-3 py-2">
-                  {error}
-                </div>
-              )}
-
-              <div className="space-y-5">
-                <NexusInput
-                  label="Workspace Name"
-                  value={workspaceName}
-                  onChange={(e) => setWorkspaceName(e.target.value)}
-                  placeholder="Acme Inc."
-                />
-
-                {/* Team Size */}
-                <div>
-                  <label className="block text-[11px] font-medium uppercase tracking-wider text-nexus-muted mb-2">
-                    Team Size
-                  </label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {teamSizes.map((ts) => (
-                      <button
-                        key={ts.value}
-                        onClick={() => setTeamSize(ts.value)}
-                        className={`py-2.5 rounded-xl text-xs font-medium border transition-all ${
-                          teamSize === ts.value
-                            ? "bg-nexus-primary/10 border-nexus-primary/40 text-nexus-primary shadow-[0_0_10px_rgba(164,22,26,0.1)]"
-                            : "bg-nexus-input border-nexus-border text-nexus-muted hover:border-nexus-border/80"
-                        }`}
-                      >
-                        {ts.label}
-                      </button>
-                    ))}
+                <div className="flex items-center gap-4 mb-5 pb-5 border-b border-nexus-border">
+                  <NexusAvatar name={fullName || username || "?"} size="lg" />
+                  <div>
+                    <p className="text-sm font-medium text-nexus-text">
+                      {fullName || username || "Your avatar"}
+                    </p>
+                    <p className="text-xs text-nexus-muted">
+                      You can upload a custom photo anytime in Profile settings.
+                    </p>
                   </div>
                 </div>
 
-                {/* Use Cases */}
-                <div>
-                  <label className="block text-[11px] font-medium uppercase tracking-wider text-nexus-muted mb-2">
-                    What do you use Nexus for?
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {useCases.map((uc) => (
-                      <button
-                        key={uc}
-                        onClick={() => toggleUseCase(uc)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
-                          selectedUseCases.includes(uc)
-                            ? "bg-nexus-primary text-white border-nexus-primary shadow-[0_0_8px_rgba(164,22,26,0.2)]"
-                            : "bg-nexus-input border-nexus-border text-nexus-muted hover:border-nexus-muted/50"
-                        }`}
-                      >
-                        {uc}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6">
-                <NexusButton
-                  fullWidth
-                  onClick={handleContinue}
-                  loading={loading}
-                  className="gap-2"
-                >
-                  {loading ? "Saving..." : "Complete Setup"} <ArrowRight className="w-4 h-4" />
-                </NexusButton>
-              </div>
-            </>
-          )}
-
-          {step === 2 && (
-            <div className="text-center py-8">
-              {/* Confetti */}
-              <div ref={confettiRef} className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-                {CONFETTI_PARTICLES.map((particle, i) => (
+                {error && (
                   <div
-                    key={i}
-                    className="absolute w-2 h-2 rounded-sm"
-                    style={{
-                      left: particle.left,
-                      top: "-10px",
-                      backgroundColor: particle.color,
-                      animation: `confettiDrop ${particle.duration} ease-out forwards`,
-                      animationDelay: particle.delay,
-                      transform: particle.rotation,
-                    }}
+                    role="alert"
+                    className="mb-4 text-[13px] text-nexus-danger bg-nexus-danger/5 border border-nexus-danger/30 rounded-md px-3 py-2"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <div className="space-y-4">
+                  <NexusInput
+                    label="Username *"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="your_username"
                   />
-                ))}
-              </div>
-
-              {/* Success checkmark */}
-              <div className="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto mb-4">
-                <svg className="w-8 h-8 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M5 13l4 4L19 7"
-                    strokeDasharray="24"
-                    strokeDashoffset="24"
-                    style={{ animation: "drawCheck 0.5s ease-out 0.3s forwards" }}
+                  <NexusInput
+                    label="Full name *"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="John Doe"
                   />
-                </svg>
-              </div>
+                  <div>
+                    <label
+                      htmlFor="onboarding-bio"
+                      className="block text-[13px] font-medium text-nexus-text mb-1.5"
+                    >
+                      Bio <span className="text-nexus-muted font-normal">(optional)</span>
+                    </label>
+                    <textarea
+                      id="onboarding-bio"
+                      value={bio}
+                      onChange={(e) => setBio(e.target.value)}
+                      maxLength={160}
+                      placeholder="Tell us about yourself..."
+                      className="w-full rounded-md bg-nexus-input border border-nexus-border px-3 py-2 text-nexus-text text-sm placeholder:text-nexus-muted/70 focus:outline-none focus:border-nexus-primary/60 focus:ring-2 focus:ring-nexus-primary/15 transition-colors resize-none h-20"
+                    />
+                    <p className="text-xs text-nexus-muted mt-1 text-right tabular-nums">
+                      {bio.length}/160
+                    </p>
+                  </div>
+                </div>
 
-              <h2 className="text-2xl font-bold mb-2">You're all set!</h2>
-              <p className="text-sm text-nexus-muted">Redirecting you to your workspace...</p>
+                <div className="mt-6 flex justify-end">
+                  <NexusButton onClick={handleContinue}>
+                    Continue <ArrowRight className="w-4 h-4" />
+                  </NexusButton>
+                </div>
+              </>
+            )}
 
-              <div className="mt-6 flex justify-center">
-                <div className="w-6 h-6 border-2 border-nexus-primary border-t-transparent rounded-full animate-spin" />
+            {step === 1 && (
+              <>
+                <h2 className="text-xl font-semibold text-nexus-text mb-1">
+                  Your workspace
+                </h2>
+                <p className="text-sm text-nexus-muted mb-5">
+                  Customize your team's space.
+                </p>
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="mb-4 text-[13px] text-nexus-danger bg-nexus-danger/5 border border-nexus-danger/30 rounded-md px-3 py-2"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <div className="space-y-5">
+                  <NexusInput
+                    label="Workspace name"
+                    value={workspaceName}
+                    onChange={(e) => setWorkspaceName(e.target.value)}
+                    placeholder="Acme Inc."
+                  />
+
+                  {/* Team Size */}
+                  <div>
+                    <label className="block text-[13px] font-medium text-nexus-text mb-2">
+                      Team size
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {teamSizes.map((ts) => {
+                        const selected = teamSize === ts.value
+                        return (
+                          <button
+                            key={ts.value}
+                            type="button"
+                            onClick={() => setTeamSize(ts.value)}
+                            className={`rounded-lg border p-3 text-[13px] font-medium flex items-center justify-between transition-colors ${
+                              selected
+                                ? "border-nexus-primary bg-nexus-primary/5 text-nexus-text"
+                                : "border-nexus-border bg-nexus-card text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text"
+                            }`}
+                          >
+                            <span>{ts.label}</span>
+                            {selected && <Check className="w-3.5 h-3.5 text-nexus-accent shrink-0" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Use Cases */}
+                  <div>
+                    <label className="block text-[13px] font-medium text-nexus-text mb-2">
+                      What do you use Nexus for?
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {useCases.map((uc) => {
+                        const selected = selectedUseCases.includes(uc)
+                        return (
+                          <button
+                            key={uc}
+                            type="button"
+                            onClick={() => toggleUseCase(uc)}
+                            className={`rounded-lg border p-3 text-[13px] font-medium flex items-center justify-between transition-colors ${
+                              selected
+                                ? "border-nexus-primary bg-nexus-primary/5 text-nexus-text"
+                                : "border-nexus-border bg-nexus-card text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text"
+                            }`}
+                          >
+                            <span>{uc}</span>
+                            {selected && <Check className="w-3.5 h-3.5 text-nexus-accent shrink-0" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-6 flex justify-between items-center">
+                  <NexusButton variant="ghost" onClick={() => setStep(0)}>
+                    Back
+                  </NexusButton>
+                  <NexusButton onClick={handleContinue} loading={loading}>
+                    {loading ? "Saving..." : "Complete Setup"} <ArrowRight className="w-4 h-4" />
+                  </NexusButton>
+                </div>
+              </>
+            )}
+
+            {step === 2 && (
+              <div className="text-center py-6">
+                <CheckCircle2 className="w-10 h-10 text-nexus-success mx-auto mb-3" />
+                <h2 className="text-xl font-semibold text-nexus-text mb-1.5">
+                  You're all set
+                </h2>
+                <p className="text-sm text-nexus-muted mb-5">
+                  Redirecting you to your workspace...
+                </p>
+                <NexusButton onClick={() => navigate("/chat")}>
+                  Go to workspace <ArrowRight className="w-4 h-4" />
+                </NexusButton>
               </div>
-            </div>
-          )}
+            )}
+          </Card>
         </div>
-      </div>
+      </main>
     </div>
   )
 }

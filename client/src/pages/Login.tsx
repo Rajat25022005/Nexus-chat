@@ -3,10 +3,10 @@ import { useNavigate, Link } from "react-router-dom"
 import { useAuthStore } from "../stores/authStore"
 import { authService } from "../services/auth/authService"
 import { Eye, EyeOff, Mail, Lock, ArrowRight } from "lucide-react"
-import AmbientBackground from "../components/AmbientBackground"
 import NexusButton from "../components/ui/NexusButton"
 import NexusInput from "../components/ui/NexusInput"
-import GlassCard from "../components/ui/GlassCard"
+import IconButton from "../components/ui/IconButton"
+import Card from "../components/ui/Card"
 import gsap from "gsap"
 
 export default function Login() {
@@ -20,7 +20,6 @@ export default function Login() {
   const navigate = useNavigate()
   const cardRef = useRef<HTMLDivElement>(null)
 
-  // Redirect if already authenticated
   useEffect(() => {
     if (token) {
       navigate("/chat", { replace: true })
@@ -34,13 +33,11 @@ export default function Login() {
     if (prefersReduced || !cardRef.current) return
 
     const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: "power3.out" } })
-      tl.fromTo(".login-logo", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.5 }, 0)
-        .fromTo(".login-title", { opacity: 0, y: 15 }, { opacity: 1, y: 0, duration: 0.4 }, 0.1)
-        .fromTo(".login-field", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, stagger: 0.1 }, 0.2)
-        .fromTo(".login-actions", { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.4 }, 0.5)
-        .fromTo(".login-divider", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 0.6)
-        .fromTo(".login-alt", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 0.7)
+      gsap.fromTo(
+        cardRef.current,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.2, ease: "power2.out" }
+      )
     }, cardRef)
 
     return () => ctx.revert()
@@ -59,7 +56,7 @@ export default function Login() {
       console.error(err)
       const message =
         typeof err === "object" && err !== null && "response" in err
-          ? ((err as { response?: { data?: { error?: string } } }).response?.data?.error)
+          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
           : err instanceof Error
           ? err.message
           : "Login failed"
@@ -69,28 +66,39 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-nexus-bg text-nexus-text flex items-center justify-center p-4 relative isolate">
-      <AmbientBackground />
+    <div className="min-h-screen bg-nexus-bg text-nexus-text flex flex-col">
+      {/* Brand header */}
+      <header className="h-14 px-6 flex items-center shrink-0">
+        <Link to="/" className="inline-flex items-center gap-2.5">
+          <div className="w-6 h-6 rounded-md bg-nexus-primary flex items-center justify-center">
+            <img src="/nexus.svg" alt="Nexus" className="w-4 h-4" />
+          </div>
+          <span className="text-[15px] font-semibold text-nexus-text">Nexus</span>
+        </Link>
+      </header>
 
-      <div ref={cardRef} className="w-full max-w-[400px] relative z-10">
-        <GlassCard className="p-8">
-          {/* Logo */}
-          <div className="login-logo flex flex-col items-center mb-6">
-            <div className="w-14 h-14 rounded-2xl bg-nexus-primary flex items-center justify-center shadow-[0_0_20px_rgba(164,22,26,0.3)] mb-4">
-              <img src="/nexus.svg" alt="Nexus" className="w-9 h-9" />
-            </div>
-            <h1 className="text-2xl font-bold">Welcome back</h1>
-            <p className="text-sm text-nexus-muted mt-1">Sign in to your workspace</p>
+      {/* Main centered column */}
+      <main id="main-content" className="flex-1 flex items-center justify-center p-4 pb-12">
+        <div ref={cardRef} className="w-full max-w-[380px]">
+          <div className="mb-6">
+            <h1 className="text-[22px] font-semibold text-nexus-text leading-tight">
+              Sign in to Nexus
+            </h1>
+            <p className="text-sm text-nexus-muted mt-1">
+              Sign in to your workspace
+            </p>
           </div>
 
-          {error && (
-            <div className="mb-4 text-sm text-red-400 bg-red-500/5 border border-red-500/10 rounded-xl px-3 py-2">
-              {error}
-            </div>
-          )}
+          <Card className="p-6 space-y-4">
+            {error && (
+              <div
+                role="alert"
+                className="text-[13px] text-nexus-danger bg-nexus-danger/5 border border-nexus-danger/30 rounded-md px-3 py-2"
+              >
+                {error}
+              </div>
+            )}
 
-          {/* Email */}
-          <div className="login-field mb-4">
             <NexusInput
               label="Email"
               type="email"
@@ -100,10 +108,7 @@ export default function Login() {
               placeholder="you@company.com"
               icon={<Mail className="w-4 h-4" />}
             />
-          </div>
 
-          {/* Password */}
-          <div className="login-field mb-5">
             <NexusInput
               label="Password"
               type={showPassword ? "text" : "password"}
@@ -113,42 +118,36 @@ export default function Login() {
               placeholder="••••••••"
               icon={<Lock className="w-4 h-4" />}
               rightElement={
-                <button
+                <IconButton
+                  label={showPassword ? "Hide password" : "Show password"}
+                  size="sm"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="text-nexus-muted hover:text-nexus-text transition-colors p-1 rounded-lg hover:bg-nexus-hover flex items-center justify-center"
-                  type="button"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="h-6 w-6"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </IconButton>
               }
             />
-          </div>
 
-          {/* Sign in button */}
-          <div className="login-actions">
             <NexusButton
               fullWidth
+              size="md"
               onClick={handleLogin}
               disabled={loading || !email || !password}
               loading={loading}
-              className="gap-2"
             >
               Sign In <ArrowRight className="w-4 h-4" />
             </NexusButton>
-          </div>
+          </Card>
 
-          {/* Sign up link */}
-          <div className="login-alt mt-6">
-            <p className="text-center text-sm text-nexus-muted">
-              Don't have an account?{" "}
-              <Link to="/signup" className="text-nexus-primary hover:underline font-medium">
-                Sign up
-              </Link>
-            </p>
-          </div>
-        </GlassCard>
-      </div>
+          <p className="mt-5 text-center text-[13px] text-nexus-muted">
+            Don't have an account?{" "}
+            <Link to="/signup" className="text-nexus-accent hover:underline font-medium">
+              Sign up
+            </Link>
+          </p>
+        </div>
+      </main>
     </div>
   )
 }

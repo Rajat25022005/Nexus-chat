@@ -24,7 +24,7 @@ describe("Tier 1: Feature Coverage — Build Quality & Accessibility Standards",
     }, "ESLint check should exit cleanly with code 0");
   });
 
-  it("8.4: Glassmorphism CSS themes and design tokens are defined in index.css and components", () => {
+  it("8.4: Design tokens are defined in index.css and tailwind config", () => {
     const cssPath = path.join(CLIENT_DIR, "src/index.css");
     assert.ok(fs.existsSync(cssPath), "index.css must exist");
     const cssContent = fs.readFileSync(cssPath, "utf8");
@@ -33,10 +33,11 @@ describe("Tier 1: Feature Coverage — Build Quality & Accessibility Standards",
     assert.ok(cssContent.includes("--nexus-sidebar"), "Theme must define --nexus-sidebar");
     assert.ok(cssContent.includes("--nexus-border"), "Theme must define --nexus-border");
     assert.ok(cssContent.includes(".dark"), "Dark theme selector must be configured");
+    assert.ok(cssContent.includes("--nexus-accent"), "Theme must define --nexus-accent");
 
-    const sidebarPath = path.join(CLIENT_DIR, "src/chat/Sidebar.tsx");
-    const sidebarContent = fs.readFileSync(sidebarPath, "utf8");
-    assert.ok(sidebarContent.includes("backdrop-blur"), "Glassmorphism backdrop-blur must be present in UI components");
+    const tailwindPath = path.join(CLIENT_DIR, "tailwind.config.js");
+    const tailwindContent = fs.readFileSync(tailwindPath, "utf8");
+    assert.ok(tailwindContent.includes("Inter"), "Tailwind config must configure Inter font family");
   });
 
   it("8.5: Global Command Palette accessibility contracts (⌘K / Ctrl+K hotkey and Escape dismiss)", () => {

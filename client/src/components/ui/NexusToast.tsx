@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react"
-import { CheckCircle, AlertCircle, Info, X } from "lucide-react"
-import { cn } from "../../lib/utils"
+import { CheckCircle2, AlertCircle, Info, X } from "lucide-react"
+import IconButton from "./IconButton"
 import gsap from "gsap"
 
 export type ToastType = "success" | "error" | "info"
@@ -9,6 +9,7 @@ export type Toast = {
   id: string
   message: string
   type: ToastType
+  title?: string
 }
 
 type NexusToastProps = {
@@ -17,20 +18,19 @@ type NexusToastProps = {
 }
 
 const icons = {
-  success: <CheckCircle className="w-4 h-4 text-emerald-400" />,
-  error: <AlertCircle className="w-4 h-4 text-red-400" />,
-  info: <Info className="w-4 h-4 text-blue-400" />,
+  success: <CheckCircle2 className="w-4 h-4 text-nexus-success shrink-0 mt-0.5" />,
+  error: <AlertCircle className="w-4 h-4 text-nexus-danger shrink-0 mt-0.5" />,
+  info: <Info className="w-4 h-4 text-nexus-warning shrink-0 mt-0.5" />,
 }
 
-const bgMap = {
-  success: "bg-emerald-500/10 border-emerald-500/20",
-  error: "bg-red-500/10 border-red-500/20",
-  info: "bg-blue-500/10 border-blue-500/20",
+const defaultTitles: Record<ToastType, string> = {
+  success: "Success",
+  error: "Error",
+  info: "Notice",
 }
 
 export default function NexusToast({ toast, onDismiss }: NexusToastProps) {
   const ref = useRef<HTMLDivElement>(null)
-  const progressRef = useRef<HTMLDivElement>(null)
   const onDismissRef = useRef(onDismiss)
   const toastIdRef = useRef(toast.id)
 
@@ -41,39 +41,37 @@ export default function NexusToast({ toast, onDismiss }: NexusToastProps) {
 
   useEffect(() => {
     const el = ref.current
-    const progress = progressRef.current
-    if (!el || !progress) return
+    if (!el) return
 
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
-    // Entrance
     gsap.fromTo(
       el,
-      { x: 100, opacity: 0 },
-      { x: 0, opacity: 1, duration: prefersReduced ? 0.01 : 0.3, ease: "power3.out" }
+      { x: 8, opacity: 0 },
+      { x: 0, opacity: 1, duration: prefersReduced ? 0.01 : 0.18, ease: "power2.out" }
     )
 
-    // Progress bar
-    gsap.fromTo(
-      progress,
-      { scaleX: 1 },
-      { scaleX: 0, duration: 3, ease: "linear", onComplete: () => onDismissRef.current(toastIdRef.current) }
-    )
+    const timer = setTimeout(() => {
+      onDismissRef.current(toastIdRef.current)
+    }, 3500)
 
     return () => {
+      clearTimeout(timer)
       gsap.killTweensOf(el)
-      gsap.killTweensOf(progress)
     }
   }, [])
 
   const handleDismiss = () => {
     const el = ref.current
-    if (!el) return
+    if (!el) {
+      onDismissRef.current(toastIdRef.current)
+      return
+    }
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     gsap.to(el, {
-      x: 100,
+      x: 8,
       opacity: 0,
-      duration: prefersReduced ? 0.01 : 0.2,
+      duration: prefersReduced ? 0.01 : 0.15,
       ease: "power2.in",
       onComplete: () => onDismissRef.current(toastIdRef.current),
     })
@@ -84,33 +82,27 @@ export default function NexusToast({ toast, onDismiss }: NexusToastProps) {
       ref={ref}
       role={toast.type === "error" ? "alert" : "status"}
       aria-live="polite"
-      className={cn(
-        "relative w-72 rounded-xl border backdrop-blur-md overflow-hidden",
-        "shadow-lg shadow-black/30",
-        bgMap[toast.type]
-      )}
+      className="w-[360px] max-w-[calc(100vw-2rem)] rounded-lg border border-nexus-border bg-nexus-card shadow-popover p-3"
     >
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div className="flex items-start gap-2.5">
         {icons[toast.type]}
-        <p className="text-sm text-nexus-text flex-1">{toast.message}</p>
-        <button
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold text-nexus-text leading-tight">
+            {toast.title || defaultTitles[toast.type]}
+          </p>
+          <p className="text-[13px] text-nexus-muted mt-0.5 leading-snug break-words">
+            {toast.message}
+          </p>
+        </div>
+        <IconButton
+          label="Dismiss notification"
+          size="sm"
           onClick={handleDismiss}
-          type="button"
-          aria-label="Dismiss notification"
-          className="text-nexus-muted hover:text-nexus-text transition-colors p-1 rounded-lg hover:bg-nexus-hover"
+          className="-mt-0.5 -mr-0.5"
         >
           <X className="w-3.5 h-3.5" />
-        </button>
+        </IconButton>
       </div>
-      <div
-        ref={progressRef}
-        className={cn(
-          "h-0.5 origin-left",
-          toast.type === "success" && "bg-emerald-500/40",
-          toast.type === "error" && "bg-red-500/40",
-          toast.type === "info" && "bg-blue-500/40"
-        )}
-      />
     </div>
   )
 }

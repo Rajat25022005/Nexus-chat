@@ -1,8 +1,9 @@
 import { useState, useCallback, useRef, useEffect } from "react"
-import { Sparkles, Send, X, Paperclip, Loader2 } from "lucide-react"
+import { Bot, SendHorizontal, X, Paperclip, Loader2 } from "lucide-react"
 import { socket } from "../socket"
 import SlashCommandMenu, { getFilteredCommands, type SlashCommand } from "./SlashCommandMenu"
 import { uploadFile } from "../api/files"
+import IconButton from "../components/ui/IconButton"
 import type { Message } from "../types"
 
 type Props = {
@@ -12,6 +13,7 @@ type Props = {
   onCancelReply?: () => void
   chatId?: string
   groupId?: string
+  placeholder?: string
 }
 
 function formatBytes(bytes: number, decimals = 1) {
@@ -25,7 +27,15 @@ function formatBytes(bytes: number, decimals = 1) {
 
 const MAX_ATTACHMENT_SIZE = 50 * 1024 * 1024 // 50MB
 
-export default function MessageInput({ onSend, disabled, replyingTo, onCancelReply, chatId, groupId }: Props) {
+export default function MessageInput({
+  onSend,
+  disabled,
+  replyingTo,
+  onCancelReply,
+  chatId,
+  groupId,
+  placeholder = "Write a message…",
+}: Props) {
   const [text, setText] = useState("")
   const [slashIndex, setSlashIndex] = useState(0)
   const [helpVisible, setHelpVisible] = useState(false)
@@ -266,148 +276,125 @@ export default function MessageInput({ onSend, disabled, replyingTo, onCancelRep
     [slashActive, slashFilter, slashIndex, handleSlashSelect, text, handleSend, onSend]
   )
 
+  const canSend = Boolean((text.trim() || attachment) && !uploading)
+  const canAskAi = Boolean(!disabled && (text.trim() || attachment))
+
   return (
-    <div className="shrink-0 border-t border-nexus-border bg-nexus-header/90 backdrop-blur-2xl p-3 md:p-4 z-20">
+    <div className="shrink-0 mx-5 mb-4 relative z-20">
+      {/* Slash command menu */}
+      <SlashCommandMenu
+        filter={slashFilter}
+        activeIndex={slashIndex}
+        onSelect={handleSlashSelect}
+        onClose={() => setText("")}
+        visible={slashActive}
+      />
+
       {/* Help card */}
       {helpVisible && (
-        <div className="mb-3 rounded-xl bg-nexus-card backdrop-blur-xl border border-nexus-border p-4 shadow-md animate-[slideDown_0.2s_ease-out]">
-          <div className="flex items-center justify-between mb-2.5">
-            <h4 className="text-xs font-bold text-nexus-text/90 uppercase tracking-wider">Available Commands</h4>
-            <button
-              type="button"
-              onClick={() => setHelpVisible(false)}
-              aria-label="Close help"
-              className="p-1 hover:bg-nexus-hover rounded-full text-nexus-muted hover:text-nexus-text transition-colors"
-            >
-              <X size={14} />
-            </button>
+        <div className="mb-2 rounded-lg border border-nexus-border bg-nexus-card p-3 shadow-popover">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="nx-section-label">Available commands</h4>
+            <IconButton label="Close help" size="sm" onClick={() => setHelpVisible(false)}>
+              <X className="w-3.5 h-3.5" />
+            </IconButton>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {getFilteredCommands("").filter((c) => c.action === "ai").map((cmd) => (
-              <div key={cmd.command} className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-nexus-surface/50">
-                <span className="text-nexus-primary/70">{cmd.icon}</span>
-                <div>
-                  <span className="text-xs font-mono font-semibold text-nexus-text/80">
-                    {cmd.command.startsWith("/") ? cmd.command : "/" + cmd.command}
-                  </span>
-                  <span className="text-[10px] text-nexus-muted/60 ml-1.5">{cmd.description}</span>
+            {getFilteredCommands("")
+              .filter((c) => c.action === "ai")
+              .map((cmd) => (
+                <div
+                  key={cmd.command}
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-nexus-surface"
+                >
+                  <span className="text-nexus-muted shrink-0">{cmd.icon}</span>
+                  <div className="min-w-0 truncate">
+                    <span className="text-xs font-mono font-medium text-nexus-text">
+                      {cmd.command.startsWith("/") ? cmd.command : "/" + cmd.command}
+                    </span>
+                    <span className="text-xs text-nexus-muted ml-1.5">{cmd.description}</span>
+                  </div>
                 </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Composer */}
+      <div className="rounded-lg border border-nexus-border bg-nexus-input focus-within:border-nexus-muted/60 shadow-sm transition-colors">
+        {/* Reply preview */}
+        {replyingTo && (
+          <div className="flex items-center justify-between gap-2 px-3 h-8 border-b border-nexus-border text-xs">
+            <div className="min-w-0 flex-1 truncate text-nexus-muted">
+              Replying to{" "}
+              <strong className="font-semibold text-nexus-text">
+                {replyingTo.sender_name || replyingTo.sender}
+              </strong>
+              <span className="mx-1.5 text-nexus-border">·</span>
+              <span>{replyingTo.content}</span>
+            </div>
+            <IconButton label="Cancel reply" size="sm" onClick={onCancelReply} className="h-6 w-6">
+              <X className="w-3.5 h-3.5" />
+            </IconButton>
+          </div>
+        )}
+
+        {/* Upload error banner */}
+        {uploadError && (
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-nexus-border bg-nexus-danger/5 text-xs text-nexus-danger">
+            <span>{uploadError}</span>
+            <IconButton
+              label="Dismiss upload error"
+              size="sm"
+              onClick={() => setUploadError(null)}
+              className="h-6 w-6 text-nexus-danger hover:text-nexus-danger"
+            >
+              <X className="w-3.5 h-3.5" />
+            </IconButton>
+          </div>
+        )}
+
+        {/* Uploading progress */}
+        {uploading && (
+          <div className="flex items-center gap-2 px-3 py-2 border-b border-nexus-border text-xs">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-nexus-muted" />
+            <span className="text-nexus-muted">Uploading attachment…</span>
+            <span className="font-medium text-nexus-text tabular-nums ml-auto">{uploadProgress}%</span>
+          </div>
+        )}
+
+        {/* Attachment chip */}
+        {attachment && !uploading && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-nexus-border">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-md bg-nexus-surface text-nexus-muted flex items-center justify-center shrink-0 overflow-hidden border border-nexus-border">
+                {attachment.contentType.startsWith("image/") ? (
+                  <img src={attachment.url} alt={attachment.name} className="w-full h-full object-cover" />
+                ) : (
+                  <Paperclip className="w-3.5 h-3.5" />
+                )}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Reply preview */}
-      {replyingTo && (
-        <div className="mb-2 flex items-center justify-between rounded-lg bg-nexus-card border border-nexus-primary/20 p-2 pl-3 relative overflow-hidden shadow-sm animate-[slideDown_0.2s_ease-out]">
-          <div className="w-0.5 absolute left-0 top-0 bottom-0 bg-nexus-primary/60 rounded-full" />
-          <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold text-nexus-primary">
-              Replying to {replyingTo.sender_name || replyingTo.sender}
-            </span>
-            <span className="text-[11px] text-nexus-muted truncate">{replyingTo.content}</span>
-          </div>
-          <button
-            type="button"
-            onClick={onCancelReply}
-            aria-label="Cancel reply"
-            className="ml-2 min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-nexus-hover rounded-full text-nexus-muted hover:text-nexus-text transition-colors"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      {/* Upload error banner */}
-      {uploadError && (
-        <div className="mb-2 flex items-center justify-between text-xs text-red-400 bg-red-500/10 border border-red-500/20 px-3 py-2 rounded-xl animate-[slideDown_0.2s_ease-out]">
-          <span>{uploadError}</span>
-          <button type="button" onClick={() => setUploadError(null)} className="p-0.5 hover:text-red-300">
-            <X size={12} />
-          </button>
-        </div>
-      )}
-
-      {/* Uploading progress pill */}
-      {uploading && (
-        <div className="mb-2 flex items-center gap-2 text-xs bg-nexus-card border border-nexus-border/60 px-3 py-2 rounded-xl shadow-sm animate-[slideDown_0.2s_ease-out]">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-nexus-primary" />
-          <span className="text-nexus-muted">Uploading attachment...</span>
-          <span className="font-semibold text-nexus-primary ml-auto">{uploadProgress}%</span>
-        </div>
-      )}
-
-      {/* Uploaded attachment preview pill */}
-      {attachment && !uploading && (
-        <div className="mb-2 flex items-center justify-between gap-2 text-xs bg-nexus-card border border-nexus-primary/30 px-3 py-2 rounded-xl shadow-sm animate-[slideDown_0.2s_ease-out]">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-nexus-primary/10 text-nexus-primary flex items-center justify-center shrink-0 overflow-hidden">
-              {attachment.contentType.startsWith("image/") ? (
-                <img src={attachment.url} alt={attachment.name} className="w-full h-full object-cover" />
-              ) : (
-                <Paperclip className="w-3.5 h-3.5" />
-              )}
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-nexus-text truncate max-w-[200px] sm:max-w-[320px]">
+                  {attachment.name}
+                </p>
+                <p className="text-[11px] text-nexus-muted tabular-nums">
+                  {formatBytes(attachment.size)} · Ready to send
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-nexus-text truncate max-w-[200px] sm:max-w-[320px]">
-                {attachment.name}
-              </p>
-              <p className="text-[10px] text-nexus-muted">
-                {formatBytes(attachment.size)} · Ready to send
-              </p>
-            </div>
+            <IconButton
+              label="Remove attachment"
+              size="sm"
+              onClick={() => setAttachment(null)}
+              className="h-6 w-6"
+            >
+              <X className="w-3.5 h-3.5" />
+            </IconButton>
           </div>
-          <button
-            type="button"
-            onClick={() => setAttachment(null)}
-            className="p-1.5 hover:bg-nexus-hover rounded-lg text-nexus-muted hover:text-nexus-text transition-colors"
-            aria-label="Remove attachment"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+        )}
 
-      <div className="relative flex items-end gap-2">
-        {/* Slash command menu */}
-        <SlashCommandMenu
-          filter={slashFilter}
-          activeIndex={slashIndex}
-          onSelect={handleSlashSelect}
-          onClose={() => setText("")}
-          visible={slashActive}
-        />
-
-        {/* Paperclip attachment button */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="hidden"
-          accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.tar,.gz,audio/*,video/*"
-          onChange={handleFileSelect}
-          disabled={disabled || uploading}
-        />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={disabled || uploading}
-          aria-label="Attach file"
-          className="
-            min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-nexus-border
-            bg-nexus-card text-nexus-muted hover:text-nexus-text hover:bg-nexus-hover
-            active:scale-95 transition-all duration-150
-            disabled:opacity-40 disabled:cursor-not-allowed
-          "
-          title="Attach file (max 50MB)"
-        >
-          {uploading ? (
-            <Loader2 className="w-4 h-4 animate-spin text-nexus-primary" />
-          ) : (
-            <Paperclip className="w-4 h-4" />
-          )}
-        </button>
-
+        {/* Textarea */}
         <textarea
           ref={textareaRef}
           value={text}
@@ -415,57 +402,69 @@ export default function MessageInput({ onSend, disabled, replyingTo, onCancelRep
           aria-label="Type a message"
           onChange={handleTextChange}
           onKeyDown={handleKeyDown}
-          placeholder="Type a message... (/ for commands)"
-          className="
-            flex-1 resize-none rounded-xl px-4 py-2.5 text-sm
-            bg-nexus-card text-nexus-text
-            placeholder:text-nexus-muted/60
-            outline-none border border-nexus-border
-            focus:border-nexus-primary/50 focus:ring-[3px] focus:ring-nexus-primary/10
-            shadow-sm
-            transition-all duration-200
-            leading-5
-          "
+          placeholder={placeholder}
+          className="w-full px-3 pt-2.5 pb-1 text-sm bg-transparent text-nexus-text placeholder:text-nexus-muted/70 resize-none focus:outline-none leading-[22px]"
         />
 
-        {/* AI Button */}
-        <button
-          type="button"
-          onClick={() => handleSend(true)}
-          disabled={disabled || (!text.trim() && !attachment)}
-          aria-label="Ask AI assistant"
-          className="
-            flex items-center justify-center gap-1.5 rounded-xl border border-nexus-primary/25
-            bg-nexus-primary/8 min-h-[44px] px-3 py-2.5
-            text-xs font-medium text-nexus-primary/80
-            hover:bg-nexus-primary/15 hover:border-nexus-primary/40
-            active:scale-95 transition-all duration-150
-            disabled:opacity-30 disabled:cursor-not-allowed disabled:active:scale-100
-          "
-          title="Ask AI"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">AI</span>
-        </button>
+        {/* Bottom toolbar */}
+        <div className="h-10 px-1.5 flex items-center gap-1">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.tar,.gz,audio/*,video/*"
+            onChange={handleFileSelect}
+            disabled={disabled || uploading}
+          />
+          <IconButton
+            label="Attach file"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disabled || uploading}
+          >
+            {uploading ? (
+              <Loader2 className="w-4 h-4 animate-spin text-nexus-muted" />
+            ) : (
+              <Paperclip className="w-4 h-4" />
+            )}
+          </IconButton>
 
-        {/* Send Button */}
-        <button
-          type="button"
-          onClick={() => handleSend(false)}
-          disabled={(!text.trim() && !attachment) || uploading}
-          aria-label="Send message"
-          className="
-            rounded-xl bg-nexus-primary min-h-[44px] min-w-[44px] flex items-center justify-center px-3.5 py-2.5
-            text-white shadow-md shadow-nexus-primary/15
-            hover:shadow-lg hover:shadow-nexus-primary/25 hover:brightness-110
-            active:scale-[0.95] active:duration-100
-            transition-all duration-200
-            disabled:opacity-30 disabled:cursor-not-allowed disabled:active:scale-100
-            disabled:shadow-none
-          "
-        >
-          <Send className="w-4 h-4" />
-        </button>
+          <button
+            type="button"
+            onClick={() => handleSend(true)}
+            disabled={!canAskAi}
+            aria-label="Ask AI assistant"
+            aria-pressed={canAskAi}
+            title="Ask AI"
+            className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+              canAskAi
+                ? "bg-nexus-primary/10 text-nexus-accent hover:bg-nexus-primary/15"
+                : "text-nexus-muted hover:text-nexus-text hover:bg-nexus-hover"
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>Ask AI</span>
+          </button>
+
+          <div className="ml-auto flex items-center gap-2.5">
+            <span className="hidden md:inline text-[11px] text-nexus-muted">
+              Enter to send · Shift+Enter for new line
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSend(false)}
+              disabled={!canSend}
+              aria-label="Send message"
+              className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
+                canSend
+                  ? "bg-nexus-primary text-white hover:bg-nexus-primary-light"
+                  : "bg-nexus-surface text-nexus-muted cursor-not-allowed"
+              }`}
+            >
+              <SendHorizontal className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   )

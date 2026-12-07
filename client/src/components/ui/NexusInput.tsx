@@ -19,13 +19,13 @@ const NexusInput = forwardRef<HTMLInputElement, NexusInputProps>(
     return (
       <div className="w-full space-y-1.5">
         {label && (
-          <label htmlFor={inputId} className="block text-[11px] font-medium uppercase tracking-wider text-nexus-muted cursor-pointer">
+          <label htmlFor={inputId} className="block text-[13px] font-medium text-nexus-text cursor-pointer">
             {label}
           </label>
         )}
         <div className="relative">
           {icon && (
-            <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-nexus-muted pointer-events-none" aria-hidden="true">
+            <div className="absolute left-3 top-1/2 -translate-y-1/2 text-nexus-muted pointer-events-none" aria-hidden="true">
               {icon}
             </div>
           )}
@@ -35,26 +35,26 @@ const NexusInput = forwardRef<HTMLInputElement, NexusInputProps>(
             aria-invalid={!!error}
             aria-describedby={error ? errorId : helper ? helperId : undefined}
             className={cn(
-              "w-full rounded-xl bg-nexus-input text-nexus-text text-sm",
-              "border border-nexus-border px-4 py-3",
-              "placeholder:text-nexus-muted/60",
-              "outline-none transition-all duration-200",
-              "focus:border-nexus-primary/50 focus:ring-[3px] focus:ring-nexus-primary/10",
-              "disabled:opacity-40 disabled:cursor-not-allowed",
-              icon && "pl-10",
-              rightElement && "pr-11",
-              error && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/10",
+              "w-full h-9 rounded-md bg-nexus-input text-nexus-text text-sm",
+              "border border-nexus-border px-3",
+              "placeholder:text-nexus-muted/70",
+              "transition-colors",
+              "focus:outline-none focus:border-nexus-primary/60 focus:ring-2 focus:ring-nexus-primary/15",
+              "disabled:opacity-50 disabled:cursor-not-allowed",
+              icon && "pl-9",
+              rightElement && "pr-9",
+              error && "border-nexus-danger focus:border-nexus-danger focus:ring-nexus-danger/15",
               className
             )}
             {...props}
           />
           {rightElement && (
-            <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
+            <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
               {rightElement}
             </div>
           )}
         </div>
-        {error && <p id={errorId} role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <p id={errorId} role="alert" className="text-xs text-nexus-danger">{error}</p>}
         {helper && !error && <p id={helperId} className="text-xs text-nexus-muted">{helper}</p>}
       </div>
     )

@@ -6,10 +6,12 @@ import { updateProfile, getProfile, uploadAvatar } from "../api/auth"
 import { uploadFile } from "../api/files"
 import { getImageUrl } from "../api/config"
 import { validateAvatarFile } from "../lib/fileSecurity"
-import { ArrowLeft, Camera, User, Check } from "lucide-react"
+import { ArrowLeft, Camera, Check, Loader2 } from "lucide-react"
 import NexusButton from "../components/ui/NexusButton"
 import NexusInput from "../components/ui/NexusInput"
-import GlassCard from "../components/ui/GlassCard"
+import NexusAvatar from "../components/ui/NexusAvatar"
+import IconButton from "../components/ui/IconButton"
+import Card from "../components/ui/Card"
 
 export default function Profile() {
   const { token, login } = useAuthStore()
@@ -47,10 +49,11 @@ export default function Profile() {
       }
     }
     fetchMe()
-    return () => { isMounted = false }
+    return () => {
+      isMounted = false
+    }
   }, [token])
 
-  // Auto-clear success
   useEffect(() => {
     if (success) {
       const timer = setTimeout(() => setSuccess(""), 3000)
@@ -80,7 +83,6 @@ export default function Profile() {
     const file = e.target.files?.[0]
     if (!file || !token) return
 
-    // Enforce client-side file security validation (size <= 5MB, raster MIME only, no SVGs)
     const validation = validateAvatarFile(file)
     if (!validation.valid) {
       setError(validation.error || "Invalid image file")
@@ -88,7 +90,6 @@ export default function Profile() {
       return
     }
 
-    // Instant local preview
     const previewUrl = URL.createObjectURL(file)
     const previousImage = profileImage
     setProfileImage(previewUrl)
@@ -98,12 +99,10 @@ export default function Profile() {
     try {
       let finalAvatarUrl = ""
       try {
-        // Try S3 pre-signed 2-phase upload
         const uploadRes = await uploadFile({ file, purpose: "avatar" })
         finalAvatarUrl = uploadRes.download_url || uploadRes.url || ""
       } catch (s3Err) {
         console.warn("S3 presign avatar upload fallback to multipart:", s3Err)
-        // Fallback to avatar upload adapter endpoint
         const data = await uploadAvatar(file)
         finalAvatarUrl = data.profile_image || data.avatar_url || ""
       }
@@ -122,100 +121,116 @@ export default function Profile() {
   }
 
   return (
-    <div className="min-h-screen bg-nexus-bg text-nexus-text flex flex-col items-center justify-center p-4">
-      {/* Back button */}
-      <div className="w-full max-w-md mb-4">
-        <button
-          onClick={() => navigate("/chat")}
-          className="flex items-center gap-2 text-sm text-nexus-muted hover:text-nexus-text transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Chat
-        </button>
-      </div>
-
-      <GlassCard className="w-full max-w-md p-6 md:p-8">
+    <div className="min-h-screen bg-nexus-bg text-nexus-text">
+      <div className="max-w-2xl mx-auto px-6 py-8">
         {/* Header */}
-        <div className="flex items-center gap-3 mb-6">
-          <h1 className="text-xl font-bold">Profile Settings</h1>
+        <div className="flex items-center gap-2.5 mb-6">
+          <IconButton label="Back to Chat" size="sm" onClick={() => navigate("/chat")}>
+            <ArrowLeft className="w-4 h-4" />
+          </IconButton>
+          <div>
+            <h1 className="text-xl font-semibold text-nexus-text">Profile</h1>
+            <p className="text-sm text-nexus-muted">
+              Manage how your name and details appear across workspaces.
+            </p>
+          </div>
         </div>
 
-        {/* Avatar */}
-        <div className="flex justify-center mb-6">
-          <div className="relative group cursor-pointer">
-            <div className="w-24 h-24 rounded-full overflow-hidden border-3 border-nexus-bg ring-2 ring-nexus-border/40 bg-nexus-input flex items-center justify-center">
-              {profileImage ? (
-                <img src={getImageUrl(profileImage)} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                <User className="w-10 h-10 text-nexus-muted" />
-              )}
-              {imageLoading && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                  <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white" />
+        <Card>
+          {/* Avatar row */}
+          <div className="px-6 py-5 border-b border-nexus-border flex items-center gap-4">
+            <NexusAvatar
+              src={profileImage ? getImageUrl(profileImage) : undefined}
+              name={fullName || username || email || "User"}
+              size="xl"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-nexus-text truncate">
+                {fullName || username || "Your profile"}
+              </p>
+              {email && <p className="text-[13px] text-nexus-muted truncate mb-2.5">{email}</p>}
+              <label className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-nexus-border bg-nexus-card hover:bg-nexus-hover text-xs font-medium text-nexus-text cursor-pointer transition-colors">
+                {imageLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-nexus-muted" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5 text-nexus-muted" />
+                )}
+                <span>{imageLoading ? "Uploading..." : "Change photo"}</span>
+                <input
+                  type="file"
+                  className="hidden"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleImageUpload}
+                  disabled={imageLoading}
+                />
+              </label>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit}>
+            <div className="p-6 space-y-4">
+              {error && (
+                <div
+                  role="alert"
+                  className="text-[13px] text-nexus-danger bg-nexus-danger/5 border border-nexus-danger/30 rounded-md px-3 py-2"
+                >
+                  {error}
                 </div>
               )}
-            </div>
-            <label className="absolute bottom-0 right-0 bg-nexus-primary p-2 rounded-full cursor-pointer hover:brightness-110 transition-all shadow-lg group-hover:scale-110">
-              <Camera className="w-3.5 h-3.5 text-white" />
-              <input
-                type="file"
-                className="hidden"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                onChange={handleImageUpload}
-                disabled={imageLoading}
+              {success && (
+                <div
+                  role="status"
+                  className="text-[13px] text-nexus-success bg-nexus-success/5 border border-nexus-success/30 rounded-md px-3 py-2 flex items-center gap-2"
+                >
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>{success}</span>
+                </div>
+              )}
+
+              <NexusInput
+                label="Full name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Your full name"
               />
-            </label>
-          </div>
-        </div>
+              <NexusInput
+                label="Username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="username"
+              />
+              <NexusInput
+                label="Email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
+              />
+              <div>
+                <label
+                  htmlFor="profile-bio"
+                  className="block text-[13px] font-medium text-nexus-text mb-1.5"
+                >
+                  Bio
+                </label>
+                <textarea
+                  id="profile-bio"
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  className="w-full rounded-md bg-nexus-input border border-nexus-border px-3 py-2 text-nexus-text text-sm placeholder:text-nexus-muted/70 focus:outline-none focus:border-nexus-primary/60 focus:ring-2 focus:ring-nexus-primary/15 transition-colors h-20 resize-none"
+                  placeholder="Tell us about yourself..."
+                />
+              </div>
+            </div>
 
-        {error && (
-          <div className="mb-4 text-sm text-red-400 bg-red-500/5 border border-red-500/10 rounded-xl px-3 py-2">
-            {error}
-          </div>
-        )}
-        {success && (
-          <div className="mb-4 text-sm text-emerald-400 bg-emerald-500/5 border border-emerald-500/10 rounded-xl px-3 py-2 flex items-center gap-2">
-            <Check className="w-3.5 h-3.5" /> {success}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <NexusInput
-            label="Full Name"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder="Your full name"
-          />
-          <NexusInput
-            label="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="username"
-          />
-          <NexusInput
-            label="Email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@company.com"
-          />
-          <div>
-            <label className="block text-[11px] font-medium uppercase tracking-wider text-nexus-muted mb-1.5">
-              Bio
-            </label>
-            <textarea
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              className="w-full rounded-xl bg-nexus-input border border-nexus-border px-4 py-2.5 text-nexus-text text-sm placeholder:text-nexus-muted/50 outline-none focus:border-nexus-primary/50 focus:ring-[3px] focus:ring-nexus-primary/10 transition-all h-20 resize-none"
-              placeholder="Tell us about yourself..."
-            />
-          </div>
-
-          <NexusButton type="submit" fullWidth disabled={loading} loading={loading}>
-            Save Changes
-          </NexusButton>
-        </form>
-      </GlassCard>
+            <div className="px-6 py-3 border-t border-nexus-border flex justify-end">
+              <NexusButton type="submit" disabled={loading} loading={loading}>
+                Save Changes
+              </NexusButton>
+            </div>
+          </form>
+        </Card>
+      </div>
     </div>
   )
 }

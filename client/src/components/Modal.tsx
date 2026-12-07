@@ -1,15 +1,24 @@
-import { useEffect, useRef, useCallback } from "react"
+import { useEffect, useRef, useCallback, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { X } from "lucide-react"
+import IconButton from "./ui/IconButton"
 
 type Props = {
   isOpen: boolean
   onClose: () => void
   title: string
-  children: React.ReactNode
+  children: ReactNode
+  footer?: ReactNode
+  size?: "sm" | "md" | "lg"
 }
 
-export default function Modal({ isOpen, onClose, title, children }: Props) {
+const sizeMap = {
+  sm: "max-w-sm",
+  md: "max-w-md",
+  lg: "max-w-lg",
+}
+
+export default function Modal({ isOpen, onClose, title, children, footer, size = "md" }: Props) {
   const overlayRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const previousActiveElement = useRef<HTMLElement | null>(null)
@@ -66,11 +75,12 @@ export default function Modal({ isOpen, onClose, title, children }: Props) {
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [isOpen, onClose])
 
-  // Focus initial element on mount
+  // Focus initial element on mount if nothing inside dialog is already focused
   useEffect(() => {
     if (!isOpen || !contentRef.current) return
+    if (contentRef.current.contains(document.activeElement)) return
     const focusable = contentRef.current.querySelectorAll<HTMLElement>(
-      'input:not([disabled]), button:not([disabled]), [href], select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
     )
     if (focusable.length > 0) {
       focusable[0].focus()
@@ -91,25 +101,27 @@ export default function Modal({ isOpen, onClose, title, children }: Props) {
     <div
       ref={overlayRef}
       onClick={handleOverlayClick}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-[fadeIn_0.15s_ease-out]"
     >
       <div
         ref={contentRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-sm rounded-2xl border border-nexus-border/50 bg-nexus-card/95 backdrop-blur-xl p-6 shadow-2xl relative mx-4 animate-[scaleIn_0.2s_ease-out]"
+        className={`w-full ${sizeMap[size]} rounded-lg border border-nexus-border bg-nexus-card shadow-modal relative overflow-hidden animate-[scaleIn_0.15s_ease-out]`}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute right-4 top-4 p-1.5 text-nexus-muted hover:text-nexus-text hover:bg-nexus-surface rounded-lg transition-all"
-          aria-label="Close dialog"
-        >
-          <X size={16} />
-        </button>
-        <h2 className="mb-5 text-lg font-semibold">{title}</h2>
-        {children}
+        <div className="flex items-center justify-between px-5 h-12 border-b border-nexus-border">
+          <h2 className="text-[15px] font-semibold text-nexus-text truncate">{title}</h2>
+          <IconButton label="Close dialog" size="sm" onClick={onClose}>
+            <X className="w-4 h-4" />
+          </IconButton>
+        </div>
+        <div className="p-5">{children}</div>
+        {footer && (
+          <div className="px-5 py-3 border-t border-nexus-border flex justify-end gap-2">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body

@@ -1,6 +1,6 @@
 import { memo } from "react"
-import { Menu, Info, Search, Users, Sun, Moon } from "lucide-react"
-import { useThemeStore } from "../stores/themeStore"
+import { Menu, Search, Users, Hash, AtSign, PanelRight } from "lucide-react"
+import IconButton from "../components/ui/IconButton"
 
 type Props = {
   title: string
@@ -21,84 +21,71 @@ const ChatHeader = memo(function ChatHeader({
   onOpenDetails,
   onOpenCommandPalette,
 }: Props) {
-  const { resolvedTheme, toggleTheme } = useThemeStore()
+  const isDirectMessage = groupName === "Direct Message"
 
   return (
-    <div className="flex items-center justify-between border-b border-nexus-border bg-nexus-header backdrop-blur-xl px-4 md:px-5 h-14 shrink-0 z-10 transition-colors duration-200">
+    <header className="flex items-center justify-between border-b border-nexus-border bg-nexus-header px-4 h-12 shrink-0 z-10">
       {/* Left */}
-      <div className="flex items-center gap-3 min-w-0">
-        <button
-          type="button"
+      <div className="flex items-center gap-2 min-w-0">
+        <IconButton
+          label="Toggle navigation sidebar"
           onClick={onToggleSidebar}
-          aria-label="Toggle navigation sidebar"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 -ml-2 text-nexus-muted hover:text-nexus-text hover:bg-nexus-surface rounded-xl transition-all duration-200 md:hidden"
+          className="md:hidden -ml-1.5"
         >
-          <Menu className="h-5 w-5" />
-        </button>
+          <Menu className="w-4 h-4" />
+        </IconButton>
 
-        <div className="min-w-0">
-          <p className="font-semibold text-sm leading-tight truncate max-w-[200px] sm:max-w-[300px]">
-            {title || "Chat"}
+        {isDirectMessage ? (
+          <AtSign className="w-4 h-4 text-nexus-muted shrink-0" aria-hidden="true" />
+        ) : (
+          <Hash className="w-4 h-4 text-nexus-muted shrink-0" aria-hidden="true" />
+        )}
+
+        <p className="text-[15px] font-semibold text-nexus-text truncate max-w-[200px] sm:max-w-[300px]">
+          {title || "Chat"}
+        </p>
+
+        {(typingUser || groupName) && (
+          <span className="hidden md:inline text-nexus-border select-none" aria-hidden="true">
+            |
+          </span>
+        )}
+
+        {typingUser ? (
+          <p className="text-xs text-nexus-muted truncate">
+            {typingUser.isAi ? "Nexus AI is thinking..." : `${typingUser.name} is typing...`}
           </p>
-          {typingUser ? (
-            <p className="text-[11px] text-nexus-primary font-medium animate-pulse truncate">
-              {typingUser.isAi ? "Nexus AI is thinking..." : `${typingUser.name} is typing...`}
-            </p>
-          ) : groupName ? (
-            <p className="text-[11px] text-nexus-muted truncate">{groupName}</p>
-          ) : null}
-        </div>
+        ) : groupName ? (
+          <p className="hidden md:block text-[13px] text-nexus-muted truncate">{groupName}</p>
+        ) : null}
       </div>
 
       {/* Right */}
       <div className="flex items-center gap-1">
-        {/* Quick Theme Toggle */}
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-nexus-muted hover:text-nexus-text hover:bg-nexus-surface rounded-xl transition-all duration-200"
-          title={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
-        >
-          {resolvedTheme === "dark" ? (
-            <Sun className="w-[18px] h-[18px] hover:text-amber-400 transition-colors" />
-          ) : (
-            <Moon className="w-[18px] h-[18px] hover:text-indigo-600 transition-colors" />
-          )}
-        </button>
-
         <button
           type="button"
           onClick={onOpenCommandPalette}
           aria-label="Search channels, workspaces, or actions"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-nexus-muted hover:text-nexus-text hover:bg-nexus-surface rounded-xl transition-all duration-200 gap-1.5"
           title="Search (⌘K)"
+          className="inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded-md text-nexus-muted hover:text-nexus-text hover:bg-nexus-hover transition-colors"
         >
-          <Search className="w-[18px] h-[18px]" />
-          <kbd className="hidden lg:inline-flex text-[9px] bg-nexus-surface/80 px-1.5 py-0.5 rounded text-nexus-muted/70 border border-nexus-border/50 font-mono">
-            ⌘K
-          </kbd>
+          <Search className="w-4 h-4" />
+          <kbd className="nx-kbd hidden lg:inline-flex">⌘K</kbd>
         </button>
-        <button
-          type="button"
-          onClick={onOpenDetails}
-          aria-label="View workspace members and details"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-nexus-muted hover:text-nexus-text hover:bg-nexus-surface rounded-xl transition-all duration-200"
-          title="Members"
-        >
-          <Users className="w-[18px] h-[18px]" />
-        </button>
-        <button
-          type="button"
+
+        <IconButton label="View workspace members and details" onClick={onOpenDetails}>
+          <Users className="w-4 h-4" />
+        </IconButton>
+
+        <IconButton
+          label="Toggle conversation details panel"
           onClick={onToggleInfo}
-          aria-label="Toggle conversation details panel"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-nexus-muted hover:text-nexus-text hover:bg-nexus-surface rounded-xl transition-all duration-200 hidden md:flex"
-          title="Info"
+          className="hidden md:inline-flex"
         >
-          <Info className="w-[18px] h-[18px]" />
-        </button>
+          <PanelRight className="w-4 h-4" />
+        </IconButton>
       </div>
-    </div>
+    </header>
   )
 })
 

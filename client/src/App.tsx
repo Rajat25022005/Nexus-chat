@@ -6,6 +6,8 @@ import { useWorkspace } from "./context/WorkspaceContext"
 import { useCommandPaletteStore } from "./stores/commandPaletteStore"
 import CommandPalette from "./components/CommandPalette"
 import Modal from "./components/Modal"
+import NexusButton from "./components/ui/NexusButton"
+import NexusInput from "./components/ui/NexusInput"
 import NexusToast from "./components/ui/NexusToast"
 import type { Toast } from "./components/ui/NexusToast"
 import gsap from "gsap"
@@ -22,9 +24,9 @@ const Settings = lazy(() => import("./pages/Settings"))
 function LoadingFallback() {
   return (
     <div className="flex h-screen w-full items-center justify-center bg-nexus-bg" role="status" aria-live="polite">
-      <div className="flex flex-col items-center gap-3">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-nexus-primary border-t-transparent" />
-        <p className="text-nexus-muted text-sm animate-pulse">Loading...</p>
+      <div className="flex flex-col items-center gap-2.5">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-nexus-primary border-t-transparent" />
+        <p className="text-nexus-muted text-[13px]">Loading...</p>
       </div>
     </div>
   )
@@ -43,8 +45,8 @@ function PageTransition({ children }: { children: React.ReactNode }) {
 
     gsap.fromTo(
       el,
-      { opacity: 0, y: 8 },
-      { opacity: 1, y: 0, duration: 0.25, ease: "power2.out" }
+      { opacity: 0 },
+      { opacity: 1, duration: 0.15, ease: "power2.out" }
     )
   }, [location.pathname])
 
@@ -167,7 +169,7 @@ export default function App() {
     <>
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[9999] focus:px-4 focus:py-2 focus:bg-nexus-primary focus:text-white focus:rounded-xl focus:shadow-xl focus:outline-none focus:ring-2 focus:ring-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[9999] focus:px-4 focus:py-2 focus:bg-nexus-primary focus:text-white focus:rounded-md focus:shadow-popover"
       >
         Skip to content
       </a>
@@ -255,6 +257,7 @@ export default function App() {
           <Modal
             isOpen={paletteModal !== null}
             onClose={() => setPaletteModal(null)}
+            size="sm"
             title={
               paletteModal === "group"
                 ? "Create Workspace"
@@ -264,20 +267,36 @@ export default function App() {
                 ? "Join Group"
                 : ""
             }
+            footer={
+              <>
+                <NexusButton variant="secondary" onClick={() => setPaletteModal(null)}>
+                  Cancel
+                </NexusButton>
+                <NexusButton
+                  type="submit"
+                  form="palette-modal-form"
+                  variant="primary"
+                  disabled={!paletteInput.trim()}
+                >
+                  {paletteModal === "join" ? "Join" : "Create"}
+                </NexusButton>
+              </>
+            }
           >
             <form
+              id="palette-modal-form"
               onSubmit={(e) => {
                 e.preventDefault()
                 handlePaletteSubmit()
               }}
-              className="space-y-4"
+              className="space-y-3"
             >
               {paletteModal === "join" && (
-                <p className="text-xs text-nexus-muted">
+                <p className="text-[13px] text-nexus-muted">
                   Enter an invite code (e.g. from workspace settings or another member) to join an existing group.
                 </p>
               )}
-              <input
+              <NexusInput
                 autoFocus
                 type="text"
                 aria-label={
@@ -287,7 +306,6 @@ export default function App() {
                     ? "Chat Title"
                     : "Invite Code"
                 }
-                className="w-full rounded-xl bg-nexus-bg border border-nexus-border px-4 py-3 text-nexus-text text-sm focus:border-nexus-primary/50 focus:outline-none focus:ring-[3px] focus:ring-nexus-primary/10 transition-all"
                 placeholder={
                   paletteModal === "group"
                     ? "Group Name..."
@@ -297,29 +315,7 @@ export default function App() {
                 }
                 value={paletteInput}
                 onChange={(e) => setPaletteInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault()
-                    handlePaletteSubmit()
-                  }
-                }}
               />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPaletteModal(null)}
-                  className="px-4 py-2 rounded-xl text-sm text-nexus-muted hover:text-nexus-text hover:bg-nexus-surface transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!paletteInput.trim()}
-                  className="px-4 py-2 rounded-xl text-sm font-medium bg-nexus-primary text-white hover:bg-nexus-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {paletteModal === "join" ? "Join" : "Create"}
-                </button>
-              </div>
             </form>
           </Modal>
         </>
