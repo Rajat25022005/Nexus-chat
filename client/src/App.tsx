@@ -14,6 +14,7 @@ import gsap from "gsap"
 
 const Login = lazy(() => import("./pages/Login"))
 const Signup = lazy(() => import("./pages/Signup"))
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"))
 const Chat = lazy(() => import("./pages/Chat"))
 const Profile = lazy(() => import("./pages/Profile"))
 const Landing = lazy(() => import("./pages/Landing"))
@@ -197,6 +198,14 @@ export default function App() {
             element={
               <PageTransition>
                 {isAuthenticated ? <Navigate to="/chat" /> : <Signup />}
+              </PageTransition>
+            }
+          />
+          <Route
+            path="/forgot-password"
+            element={
+              <PageTransition>
+                {isAuthenticated ? <Navigate to="/chat" /> : <ForgotPassword />}
               </PageTransition>
             }
           />

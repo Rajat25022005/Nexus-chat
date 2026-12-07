@@ -49,6 +49,7 @@ services:
       - ./services/nexus-api/migrations/000001_initial_schema.up.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql:ro
       - ./services/nexus-api/migrations/000002_add_discovery_files_and_direct_chats.up.sql:/docker-entrypoint-initdb.d/002_add_discovery_files_and_direct_chats.sql:ro
       - ./services/nexus-api/migrations/000003_billing_production.up.sql:/docker-entrypoint-initdb.d/003_billing_production.sql:ro
+      - ./services/nexus-api/migrations/000004_email_verification.up.sql:/docker-entrypoint-initdb.d/004_email_verification.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nexus} -d $${POSTGRES_DB:-nexus}"]
       interval: 5s
@@ -96,15 +97,16 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.production}
     entrypoint: ["/bin/sh", "-c"]
-    command: |
-      set -e
-      until /usr/bin/mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do
-        sleep 1
-      done
-      /usr/bin/mc mb --ignore-existing local/nexus-avatars
-      /usr/bin/mc mb --ignore-existing local/nexus-attachments
-      /usr/bin/mc anonymous set download local/nexus-avatars
-      /usr/bin/mc anonymous set none local/nexus-attachments
+    command:
+      - |
+        set -e
+        until /usr/bin/mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do
+          sleep 1
+        done
+        /usr/bin/mc mb --ignore-existing local/nexus-avatars
+        /usr/bin/mc mb --ignore-existing local/nexus-attachments
+        /usr/bin/mc anonymous set download local/nexus-avatars
+        /usr/bin/mc anonymous set none local/nexus-attachments
     logging: *default-logging
 
   pubsub-emulator:

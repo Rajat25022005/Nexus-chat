@@ -174,9 +174,7 @@ export default function ChatLayout() {
 
   const isDM = directChats.some((dc) => dc.chat_id === activeChatId)
   const composerPlaceholder = activeChat.title
-    ? isDM
-      ? `Message ${activeChat.title}`
-      : `Message #${activeChat.title}`
+    ? `Message ${activeChat.title}`
     : "Write a message…"
 
   return (

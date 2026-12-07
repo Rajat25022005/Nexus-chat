@@ -7,7 +7,17 @@
 		-Server
 	}
 
-	reverse_proxy nexus-api:8080
+	handle /nexus-avatars/* {
+		reverse_proxy minio:9000
+	}
+
+	handle /nexus-attachments/* {
+		reverse_proxy minio:9000
+	}
+
+	handle {
+		reverse_proxy nexus-api:8080
+	}
 }
 
 {$WS_DOMAIN:ws.nexusainow.online} {

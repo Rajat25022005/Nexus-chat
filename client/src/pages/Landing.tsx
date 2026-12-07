@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import logo from "../assets/logo.svg"
 import {
   ArrowRight,
   Brain,
@@ -16,11 +15,12 @@ import {
   Sun,
   Moon,
   Bot,
-  Hash,
 } from "lucide-react"
 import NexusButton from "../components/ui/NexusButton"
 import NexusBadge from "../components/ui/NexusBadge"
 import NexusAvatar from "../components/ui/NexusAvatar"
+import NexusLogo from "../components/ui/NexusLogo"
+import ChannelIcon from "../components/ui/ChannelIcon"
 import IconButton from "../components/ui/IconButton"
 import { useThemeStore } from "../stores/themeStore"
 import gsap from "gsap"
@@ -259,8 +259,8 @@ function AnimatedChatMockup() {
       className="w-full md:w-1/2 h-[450px] bg-nexus-card border border-nexus-border rounded-lg shadow-popover flex flex-col overflow-hidden"
     >
       {/* Header */}
-      <div className="h-10 border-b border-nexus-border flex items-center px-4 gap-1.5 bg-nexus-sidebar shrink-0">
-        <Hash className="w-3.5 h-3.5 text-nexus-muted" />
+      <div className="h-10 border-b border-nexus-border flex items-center px-4 gap-2 bg-nexus-sidebar shrink-0">
+        <ChannelIcon className="w-3.5 h-3.5 text-nexus-muted" />
         <span className="font-medium text-[13px] text-nexus-text">{scenario.channel}</span>
       </div>
 
@@ -472,16 +472,7 @@ export default function Landing() {
         ref={headerRef}
         className="fixed top-0 left-0 right-0 z-50 px-6 md:px-8 h-14 flex items-center justify-between border-b border-transparent transition-colors duration-150 [&.header-scrolled]:bg-nexus-bg/90 [&.header-scrolled]:border-nexus-border [&.header-scrolled]:backdrop-blur"
       >
-        <div className="flex items-center gap-2.5">
-          <img
-            src={logo}
-            alt="Nexus Chat"
-            width="28"
-            height="28"
-            className="h-7 w-7 rounded-md bg-nexus-primary p-1"
-          />
-          <span className="font-semibold text-[15px] text-nexus-text">Nexus</span>
-        </div>
+        <NexusLogo size="md" showWordmark />
         <div className="flex items-center gap-2">
           <IconButton
             label={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
@@ -530,7 +521,7 @@ export default function Landing() {
           <div className="rounded-lg border border-nexus-border bg-nexus-card shadow-modal overflow-hidden">
             <div className="h-10 bg-nexus-sidebar border-b border-nexus-border flex items-center justify-between px-4">
               <div className="flex items-center gap-1.5 text-xs font-medium text-nexus-text">
-                <Hash className="w-3.5 h-3.5 text-nexus-muted" />
+                <ChannelIcon className="w-3.5 h-3.5 text-nexus-muted" />
                 <span>engineering</span>
               </div>
               <span className="text-xs text-nexus-muted font-mono">nexus.chat/workspace</span>
@@ -780,15 +771,8 @@ export default function Landing() {
       <footer className="border-t border-nexus-border bg-nexus-sidebar pt-16 pb-10 px-6 relative z-10">
         <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
           <div className="col-span-1">
-            <div className="flex items-center gap-2.5 mb-3">
-              <img
-                src={logo}
-                alt="Nexus Chat logo"
-                width="28"
-                height="28"
-                className="h-7 w-7 rounded-md bg-nexus-primary p-1"
-              />
-              <span className="font-semibold text-[15px] text-nexus-text">Nexus</span>
+            <div className="mb-3">
+              <NexusLogo size="md" showWordmark />
             </div>
             <p className="text-nexus-muted text-[13px]">
               Team chat with AI that actually pays attention.

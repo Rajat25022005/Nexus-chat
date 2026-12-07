@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -213,6 +214,8 @@ func (h *Handler) Login(c *gin.Context) {
 	})
 }
 
+var usernameFormatRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,30}$`)
+
 // GetMe handles GET /api/auth/me.
 func (h *Handler) GetMe(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -229,19 +232,26 @@ func (h *Handler) GetMe(c *gin.Context) {
 		return
 	}
 
+	emailVerified := false
+	if h.pool != nil {
+		_ = h.pool.QueryRow(ctx, `SELECT COALESCE(email_verified, FALSE) FROM users WHERE id = $1`, uid).Scan(&emailVerified)
+	}
+
 	sanitized := sanitizeUser(user)
+	sanitized["email_verified"] = emailVerified
 
 	// Combine nested "user" object and top-level fields for seamless client compatibility
 	c.JSON(http.StatusOK, gin.H{
-		"user":          sanitized,
-		"id":            formatUUID(user.ID),
-		"email":         user.Email,
-		"display_name":  user.DisplayName,
-		"full_name":     user.DisplayName,
-		"avatar_url":    user.AvatarUrl,
-		"profile_image": user.AvatarUrl,
-		"username":      stringPtrOrNil(user.Username),
-		"phone_number":  stringPtrOrNil(user.PhoneNumber),
+		"user":           sanitized,
+		"id":             formatUUID(user.ID),
+		"email":          user.Email,
+		"display_name":   user.DisplayName,
+		"full_name":      user.DisplayName,
+		"avatar_url":     user.AvatarUrl,
+		"profile_image":  user.AvatarUrl,
+		"username":       stringPtrOrNil(user.Username),
+		"phone_number":   stringPtrOrNil(user.PhoneNumber),
+		"email_verified": emailVerified,
 	})
 }
 
@@ -264,18 +274,33 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 	var usernamePg, phonePg, namePg, avatarPg pgtype.Text
 
 	if req.Username != nil {
-		_ = usernamePg.Scan(*req.Username)
+		trimmed := strings.TrimSpace(*req.Username)
+		if trimmed != "" {
+			if !usernameFormatRe.MatchString(trimmed) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Username must be 3–30 characters using letters, numbers, underscores, or hyphens."})
+				return
+			}
+			_ = usernamePg.Scan(trimmed)
+		}
 	}
 	if req.PhoneNumber != nil {
-		_ = phonePg.Scan(*req.PhoneNumber)
+		if trimmed := strings.TrimSpace(*req.PhoneNumber); trimmed != "" {
+			_ = phonePg.Scan(trimmed)
+		}
 	}
 	if req.DisplayName != nil {
-		_ = namePg.Scan(*req.DisplayName)
+		if trimmed := strings.TrimSpace(*req.DisplayName); trimmed != "" {
+			_ = namePg.Scan(trimmed)
+		}
 	} else if req.FullName != nil {
-		_ = namePg.Scan(*req.FullName)
+		if trimmed := strings.TrimSpace(*req.FullName); trimmed != "" {
+			_ = namePg.Scan(trimmed)
+		}
 	}
 	if req.AvatarURL != nil {
-		_ = avatarPg.Scan(*req.AvatarURL)
+		if trimmed := strings.TrimSpace(*req.AvatarURL); trimmed != "" {
+			_ = avatarPg.Scan(trimmed)
+		}
 	}
 
 	updatedUser, err := h.db.UpdateUserDiscoveryProfile(ctx, database.UpdateUserDiscoveryProfileParams{
@@ -286,7 +311,19 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 		AvatarUrl:   avatarPg,
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update user profile"})
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			switch pgErr.Code {
+			case "23505":
+				c.JSON(http.StatusConflict, gin.H{"error": "That username or phone number is already in use."})
+				return
+			case "23514":
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid username or phone number format."})
+				return
+			}
+		}
+		log.Printf("[auth] UpdateProfile failed for user %s: %v", formatUUID(uid), err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update user profile"})
 		return
 	}
 

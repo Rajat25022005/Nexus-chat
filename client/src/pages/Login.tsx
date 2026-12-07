@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from "react"
-import { useNavigate, Link } from "react-router-dom"
+import { useNavigate, Link, useLocation } from "react-router-dom"
 import { useAuthStore } from "../stores/authStore"
 import { authService } from "../services/auth/authService"
 import { Eye, EyeOff, Mail, Lock, ArrowRight } from "lucide-react"
 import NexusButton from "../components/ui/NexusButton"
 import NexusInput from "../components/ui/NexusInput"
+import NexusLogo from "../components/ui/NexusLogo"
 import IconButton from "../components/ui/IconButton"
 import Card from "../components/ui/Card"
 import gsap from "gsap"
@@ -18,6 +19,8 @@ export default function Login() {
 
   const { token } = useAuthStore()
   const navigate = useNavigate()
+  const location = useLocation()
+  const resetSuccess = (location.state as { resetSuccess?: string } | null)?.resetSuccess || ""
   const cardRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -69,11 +72,8 @@ export default function Login() {
     <div className="min-h-screen bg-nexus-bg text-nexus-text flex flex-col">
       {/* Brand header */}
       <header className="h-14 px-6 flex items-center shrink-0">
-        <Link to="/" className="inline-flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-md bg-nexus-primary flex items-center justify-center">
-            <img src="/nexus.svg" alt="Nexus" className="w-4 h-4" />
-          </div>
-          <span className="text-[15px] font-semibold text-nexus-text">Nexus</span>
+        <Link to="/" className="inline-flex items-center">
+          <NexusLogo size="sm" showWordmark />
         </Link>
       </header>
 
@@ -90,6 +90,15 @@ export default function Login() {
           </div>
 
           <Card className="p-6 space-y-4">
+            {resetSuccess && (
+              <div
+                role="status"
+                className="text-[13px] text-nexus-success bg-nexus-success/10 border border-nexus-success/30 rounded-lg px-3 py-2"
+              >
+                {resetSuccess}
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"
@@ -109,25 +118,35 @@ export default function Login() {
               icon={<Mail className="w-4 h-4" />}
             />
 
-            <NexusInput
-              label="Password"
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleLogin()}
-              placeholder="••••••••"
-              icon={<Lock className="w-4 h-4" />}
-              rightElement={
-                <IconButton
-                  label={showPassword ? "Hide password" : "Show password"}
-                  size="sm"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="h-6 w-6"
+            <div className="space-y-1.5">
+              <NexusInput
+                label="Password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleLogin()}
+                placeholder="••••••••"
+                icon={<Lock className="w-4 h-4" />}
+                rightElement={
+                  <IconButton
+                    label={showPassword ? "Hide password" : "Show password"}
+                    size="sm"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="h-6 w-6"
+                  >
+                    {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </IconButton>
+                }
+              />
+              <div className="flex justify-end">
+                <Link
+                  to="/forgot-password"
+                  className="text-xs text-nexus-muted hover:text-nexus-accent transition-colors"
                 >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </IconButton>
-              }
-            />
+                  Forgot password?
+                </Link>
+              </div>
+            </div>
 
             <NexusButton
               fullWidth

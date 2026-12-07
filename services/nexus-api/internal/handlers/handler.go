@@ -18,6 +18,7 @@ import (
 
 	"nexus/nexus-api/internal/config"
 	"nexus/nexus-api/internal/database"
+	"nexus/nexus-api/internal/mailer"
 	"nexus/nexus-api/internal/middleware"
 	"nexus/nexus-api/internal/services"
 	"nexus/nexus-api/internal/storage"
@@ -30,6 +31,8 @@ type Handler struct {
 	storage storage.StorageService
 	redis   services.Broadcaster
 	cfg     *config.Config
+	mailer  *mailer.Sender
+	otpMem  *otpMemoryStore
 }
 
 // New constructs a new Handler instance.
@@ -46,6 +49,8 @@ func New(
 		storage: storage,
 		redis:   redis,
 		cfg:     cfg,
+		mailer:  mailer.NewFromEnv(),
+		otpMem:  newOTPMemoryStore(),
 	}
 }
 
@@ -96,9 +101,13 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	// 2. Base API Route Groups
 	api := r.Group("/api")
 
-	// Public Auth Endpoints
+	// Public Auth & OTP Endpoints
 	api.POST("/auth/register", h.Register)
 	api.POST("/auth/login", h.Login)
+	api.POST("/auth/otp/send", h.SendVerificationOTP)
+	api.POST("/auth/otp/verify", h.VerifyEmailOTP)
+	api.POST("/auth/password/request-reset", h.RequestPasswordReset)
+	api.POST("/auth/password/reset", h.ResetPasswordWithOTP)
 
 	// Protected Endpoints Group (Requires valid JWT)
 	jwtSecret := h.cfg.JWTSecret

@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
-  Hash,
   Users,
   MessageSquarePlus,
   FolderPlus,
@@ -14,6 +13,7 @@ import {
   Sun,
   LogOut,
 } from 'lucide-react';
+import ChannelIcon from './ui/ChannelIcon';
 import { useThemeStore } from '../stores/themeStore';
 import { cn } from '../lib/utils';
 import type { Group, DirectChat } from '../types';
@@ -113,7 +113,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             subtitle: group.name,
             groupId: group.id,
             chatId: chat.id,
-            icon: Hash,
+            icon: ChannelIcon,
           });
         }
       });

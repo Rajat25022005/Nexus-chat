@@ -2,9 +2,11 @@ import { useState, useEffect, useRef } from "react"
 import { useNavigate, Link } from "react-router-dom"
 import { useAuthStore } from "../stores/authStore"
 import { authService } from "../services/auth/authService"
-import { Mail, Lock, Eye, EyeOff, ArrowRight, Check } from "lucide-react"
+import { sendVerificationOtp, verifyEmailOtp, extractApiError } from "../api/auth"
+import { Mail, Lock, Eye, EyeOff, ArrowRight, Check, KeyRound, CheckCircle2 } from "lucide-react"
 import NexusButton from "../components/ui/NexusButton"
 import NexusInput from "../components/ui/NexusInput"
+import NexusLogo from "../components/ui/NexusLogo"
 import IconButton from "../components/ui/IconButton"
 import Card from "../components/ui/Card"
 import gsap from "gsap"
@@ -34,6 +36,15 @@ export default function Signup() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [agreed, setAgreed] = useState(false)
+  const [pendingAuth, setPendingAuth] = useState<{
+    token: string
+    email: string
+    displayName: string
+  } | null>(null)
+  const [otpCode, setOtpCode] = useState("")
+  const [otpInfo, setOtpInfo] = useState("")
+  const [otpLoading, setOtpLoading] = useState(false)
+  const [resending, setResending] = useState(false)
 
   const { token } = useAuthStore()
   const navigate = useNavigate()
@@ -88,18 +99,61 @@ export default function Signup() {
 
     try {
       const { user, token: access_token } = await authService.register(email, password, email.split("@")[0])
-      useAuthStore.getState().login(access_token, user.email, user.display_name)
-      navigate("/onboarding", { replace: true })
+      setPendingAuth({
+        token: access_token,
+        email: user.email,
+        displayName: user.display_name,
+      })
+      try {
+        const otpRes = await sendVerificationOtp(user.email)
+        setOtpInfo(otpRes.message || "We sent a 6-digit verification code to your email.")
+      } catch {
+        setOtpInfo("Account created! You can verify your email now or later from Profile.")
+      }
+      setLoading(false)
     } catch (err: unknown) {
       console.error(err)
-      const message =
-        typeof err === "object" && err !== null && "response" in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : err instanceof Error
-          ? err.message
-          : "Signup failed"
-      setError(message || "Signup failed")
+      setError(extractApiError(err, "Signup failed"))
       setLoading(false)
+    }
+  }
+
+  const finishSignup = () => {
+    if (!pendingAuth) return
+    useAuthStore.getState().login(pendingAuth.token, pendingAuth.email, pendingAuth.displayName)
+    navigate("/onboarding", { replace: true })
+  }
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!pendingAuth) return
+    setError("")
+    const cleanCode = otpCode.replace(/\D/g, "")
+    if (cleanCode.length !== 6) {
+      setError("Please enter the 6-digit verification code.")
+      return
+    }
+    setOtpLoading(true)
+    try {
+      await verifyEmailOtp(pendingAuth.email, cleanCode)
+      finishSignup()
+    } catch (err: unknown) {
+      setError(extractApiError(err, "Invalid or expired verification code."))
+      setOtpLoading(false)
+    }
+  }
+
+  const handleResendOtp = async () => {
+    if (!pendingAuth) return
+    setError("")
+    setResending(true)
+    try {
+      const otpRes = await sendVerificationOtp(pendingAuth.email)
+      setOtpInfo(otpRes.message || "A fresh 6-digit code has been sent.")
+    } catch (err: unknown) {
+      setError(extractApiError(err, "Could not resend verification code."))
+    } finally {
+      setResending(false)
     }
   }
 
@@ -107,25 +161,99 @@ export default function Signup() {
     <div className="min-h-screen bg-nexus-bg text-nexus-text flex flex-col">
       {/* Brand header */}
       <header className="h-14 px-6 flex items-center shrink-0">
-        <Link to="/" className="inline-flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-md bg-nexus-primary flex items-center justify-center">
-            <img src="/nexus.svg" alt="Nexus" className="w-4 h-4" />
-          </div>
-          <span className="text-[15px] font-semibold text-nexus-text">Nexus</span>
+        <Link to="/" className="inline-flex items-center">
+          <NexusLogo size="sm" showWordmark />
         </Link>
       </header>
 
       {/* Main centered column */}
       <main id="main-content" className="flex-1 flex items-center justify-center p-4 pb-12">
         <div ref={cardRef} className="w-full max-w-[380px]">
-          <div className="mb-6">
-            <h1 className="text-[22px] font-semibold text-nexus-text leading-tight">
-              Create your account
-            </h1>
-            <p className="text-sm text-nexus-muted mt-1">
-              Start your team's Nexus workspace
-            </p>
-          </div>
+          {pendingAuth ? (
+            <>
+              <div className="mb-6">
+                <h1 className="text-[22px] font-semibold tracking-tight text-nexus-text leading-tight">
+                  Verify your email
+                </h1>
+                <p className="text-sm text-nexus-muted mt-1">
+                  Enter the 6-digit code sent to <span className="text-nexus-text font-medium">{pendingAuth.email}</span>
+                </p>
+              </div>
+
+              <Card className="p-6">
+                <form onSubmit={handleVerifyOtp} className="space-y-4">
+                  {otpInfo && (
+                    <div
+                      role="status"
+                      className="text-[13px] text-nexus-success bg-nexus-success/10 border border-nexus-success/30 rounded-lg px-3 py-2 flex items-start gap-2"
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{otpInfo}</span>
+                    </div>
+                  )}
+
+                  {error && (
+                    <div
+                      role="alert"
+                      className="text-[13px] text-nexus-danger bg-nexus-danger/5 border border-nexus-danger/30 rounded-lg px-3 py-2"
+                    >
+                      {error}
+                    </div>
+                  )}
+
+                  <NexusInput
+                    label="6-digit verification code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="123456"
+                    icon={<KeyRound className="w-4 h-4" />}
+                    className="font-mono tracking-[0.25em]"
+                    autoFocus
+                  />
+
+                  <NexusButton
+                    type="submit"
+                    fullWidth
+                    size="md"
+                    loading={otpLoading}
+                    disabled={otpLoading || otpCode.length !== 6}
+                  >
+                    Verify & Continue <ArrowRight className="w-4 h-4" />
+                  </NexusButton>
+
+                  <div className="flex items-center justify-between pt-1 text-xs">
+                    <button
+                      type="button"
+                      disabled={resending}
+                      onClick={handleResendOtp}
+                      className="text-nexus-accent hover:underline font-medium disabled:opacity-50"
+                    >
+                      {resending ? "Sending..." : "Resend code"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={finishSignup}
+                      className="text-nexus-muted hover:text-nexus-text transition-colors"
+                    >
+                      Skip for now →
+                    </button>
+                  </div>
+                </form>
+              </Card>
+            </>
+          ) : (
+            <>
+              <div className="mb-6">
+                <h1 className="text-[22px] font-semibold tracking-tight text-nexus-text leading-tight">
+                  Create your account
+                </h1>
+                <p className="text-sm text-nexus-muted mt-1">
+                  Start your team's Nexus workspace
+                </p>
+              </div>
 
           <Card className="p-6 space-y-4">
             {error && (
@@ -255,6 +383,8 @@ export default function Signup() {
               Log in
             </Link>
           </p>
+            </>
+          )}
         </div>
       </main>
     </div>

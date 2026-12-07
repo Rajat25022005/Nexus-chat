@@ -5,6 +5,7 @@ import { updateProfile } from "../api/auth"
 import { ArrowRight, Check, CheckCircle2 } from "lucide-react"
 import NexusButton from "../components/ui/NexusButton"
 import NexusInput from "../components/ui/NexusInput"
+import NexusLogo from "../components/ui/NexusLogo"
 import NexusAvatar from "../components/ui/NexusAvatar"
 import Card from "../components/ui/Card"
 import gsap from "gsap"
@@ -99,11 +100,8 @@ export default function Onboarding() {
     <div className="min-h-screen bg-nexus-bg text-nexus-text flex flex-col">
       {/* Brand header */}
       <header className="h-14 px-6 flex items-center shrink-0">
-        <Link to="/chat" className="inline-flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-md bg-nexus-primary flex items-center justify-center">
-            <img src="/nexus.svg" alt="Nexus" className="w-4 h-4" />
-          </div>
-          <span className="text-[15px] font-semibold text-nexus-text">Nexus</span>
+        <Link to="/chat" className="inline-flex items-center">
+          <NexusLogo size="sm" showWordmark />
         </Link>
       </header>
 

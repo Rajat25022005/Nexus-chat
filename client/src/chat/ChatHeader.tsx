@@ -1,6 +1,7 @@
 import { memo } from "react"
-import { Menu, Search, Users, Hash, AtSign, PanelRight } from "lucide-react"
+import { Menu, Search, Users, AtSign, PanelRight } from "lucide-react"
 import IconButton from "../components/ui/IconButton"
+import ChannelIcon from "../components/ui/ChannelIcon"
 
 type Props = {
   title: string
@@ -24,9 +25,9 @@ const ChatHeader = memo(function ChatHeader({
   const isDirectMessage = groupName === "Direct Message"
 
   return (
-    <header className="flex items-center justify-between border-b border-nexus-border bg-nexus-header px-4 h-12 shrink-0 z-10">
+    <header className="flex items-center justify-between border-b border-nexus-border/80 bg-nexus-header/95 backdrop-blur-sm px-4 h-[52px] shrink-0 z-10">
       {/* Left */}
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-2.5 min-w-0">
         <IconButton
           label="Toggle navigation sidebar"
           onClick={onToggleSidebar}
@@ -35,28 +36,30 @@ const ChatHeader = memo(function ChatHeader({
           <Menu className="w-4 h-4" />
         </IconButton>
 
-        {isDirectMessage ? (
-          <AtSign className="w-4 h-4 text-nexus-muted shrink-0" aria-hidden="true" />
-        ) : (
-          <Hash className="w-4 h-4 text-nexus-muted shrink-0" aria-hidden="true" />
-        )}
+        <span
+          className="w-6 h-6 rounded-md bg-nexus-surface border border-nexus-border/70 text-nexus-muted flex items-center justify-center shrink-0"
+          aria-hidden="true"
+        >
+          {isDirectMessage ? (
+            <AtSign className="w-3.5 h-3.5" />
+          ) : (
+            <ChannelIcon className="w-3.5 h-3.5" />
+          )}
+        </span>
 
-        <p className="text-[15px] font-semibold text-nexus-text truncate max-w-[200px] sm:max-w-[300px]">
+        <h1 className="text-[14.5px] font-semibold tracking-tight text-nexus-text truncate max-w-[200px] sm:max-w-[300px]">
           {title || "Chat"}
-        </p>
-
-        {(typingUser || groupName) && (
-          <span className="hidden md:inline text-nexus-border select-none" aria-hidden="true">
-            |
-          </span>
-        )}
+        </h1>
 
         {typingUser ? (
-          <p className="text-xs text-nexus-muted truncate">
-            {typingUser.isAi ? "Nexus AI is thinking..." : `${typingUser.name} is typing...`}
-          </p>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-nexus-surface border border-nexus-border/60 px-2.5 py-0.5 text-[11px] font-medium text-nexus-muted truncate">
+            <span className="w-1.5 h-1.5 rounded-full bg-nexus-accent animate-pulse" />
+            {typingUser.isAi ? "Nexus AI is responding…" : `${typingUser.name} is typing…`}
+          </span>
         ) : groupName ? (
-          <p className="hidden md:block text-[13px] text-nexus-muted truncate">{groupName}</p>
+          <span className="hidden md:inline-flex items-center rounded-md bg-nexus-surface/80 border border-nexus-border/60 px-2 py-0.5 text-[11px] font-medium text-nexus-muted truncate">
+            {groupName}
+          </span>
         ) : null}
       </div>
 
@@ -67,7 +70,7 @@ const ChatHeader = memo(function ChatHeader({
           onClick={onOpenCommandPalette}
           aria-label="Search channels, workspaces, or actions"
           title="Search (⌘K)"
-          className="inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded-md text-nexus-muted hover:text-nexus-text hover:bg-nexus-hover transition-colors"
+          className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg text-nexus-muted hover:text-nexus-text hover:bg-nexus-hover transition-colors"
         >
           <Search className="w-4 h-4" />
           <kbd className="nx-kbd hidden lg:inline-flex">⌘K</kbd>

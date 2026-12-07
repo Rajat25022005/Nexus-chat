@@ -5,7 +5,6 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
-  Hash,
   LogOut,
   User,
   Sun,
@@ -16,6 +15,7 @@ import {
   Copy,
   Trash2,
   X,
+  FolderPlus,
 } from "lucide-react"
 import { useAuthStore } from "../stores/authStore"
 import { useThemeStore } from "../stores/themeStore"
@@ -29,6 +29,8 @@ import Modal from "../components/Modal"
 import NexusAvatar from "../components/ui/NexusAvatar"
 import NexusButton from "../components/ui/NexusButton"
 import NexusInput from "../components/ui/NexusInput"
+import NexusLogo from "../components/ui/NexusLogo"
+import ChannelIcon from "../components/ui/ChannelIcon"
 import IconButton from "../components/ui/IconButton"
 import type { Group, DirectChat } from "../types"
 
@@ -147,35 +149,33 @@ export default function Sidebar({
   return (
     <div className="flex h-full w-[260px] flex-col border-r border-nexus-border bg-nexus-sidebar relative z-40">
       {/* Workspace switcher header */}
-      <div ref={switcherRef} className="h-12 px-3 border-b border-nexus-border shrink-0 flex items-center relative">
+      <div ref={switcherRef} className="h-[52px] px-3 border-b border-nexus-border/80 shrink-0 flex items-center relative">
         <button
           type="button"
           aria-haspopup="menu"
           aria-expanded={showSwitcher}
           aria-label="Switch workspace"
           onClick={() => setShowSwitcher((prev) => !prev)}
-          className="w-full h-8 px-1.5 rounded-md flex items-center gap-2 hover:bg-nexus-hover transition-colors text-left"
+          className="w-full h-9 px-2 rounded-lg flex items-center gap-2.5 hover:bg-nexus-hover/80 transition-colors text-left group/ws"
         >
           {activeGroup ? (
             isActivePersonal ? (
-              <div className="w-5 h-5 rounded-md bg-nexus-primary text-white flex items-center justify-center shrink-0">
-                <User className="w-3 h-3" />
-              </div>
+              <NexusLogo size="sm" />
             ) : (
-              <div className="w-5 h-5 rounded-md bg-nexus-primary text-white flex items-center justify-center text-[9px] font-semibold shrink-0 select-none">
+              <div className="w-6 h-6 rounded-md bg-gradient-to-br from-[#E03C31] to-[#991B1B] text-white flex items-center justify-center text-[10px] font-semibold tracking-tight shrink-0 select-none shadow-sm ring-1 ring-inset ring-white/15">
                 {getInitials(activeGroup.name)}
               </div>
             )
           ) : (
-            <div className="w-5 h-5 rounded-md bg-nexus-primary text-white flex items-center justify-center text-[10px] font-semibold shrink-0 select-none">
-              N
-            </div>
+            <NexusLogo size="sm" />
           )}
 
-          <span className="text-sm font-semibold text-nexus-text truncate flex-1">
-            {activeGroup ? activeGroup.name : "Nexus"}
-          </span>
-          <ChevronDown className="w-3.5 h-3.5 text-nexus-muted shrink-0" />
+          <div className="min-w-0 flex-1">
+            <span className="block text-[14px] font-semibold tracking-tight text-nexus-text truncate leading-tight">
+              {activeGroup ? activeGroup.name : "Nexus"}
+            </span>
+          </div>
+          <ChevronDown className="w-3.5 h-3.5 text-nexus-muted group-hover/ws:text-nexus-text transition-colors shrink-0" />
         </button>
 
         {showSwitcher && (
@@ -285,29 +285,29 @@ export default function Sidebar({
           type="button"
           onClick={openCommandPalette}
           aria-label="Search channels, workspaces, or actions"
-          className="w-full h-8 px-2.5 rounded-md border border-nexus-border bg-nexus-input text-[13px] text-nexus-muted hover:text-nexus-text hover:border-nexus-muted/50 flex items-center gap-2 transition-colors"
+          className="w-full h-8 px-2.5 rounded-lg border border-nexus-border/80 bg-nexus-input/80 text-[13px] text-nexus-muted hover:text-nexus-text hover:border-nexus-muted/50 hover:bg-nexus-surface/60 flex items-center gap-2 transition-all"
         >
           <Search className="w-3.5 h-3.5 shrink-0" />
-          <span>Search</span>
+          <span className="text-[12.5px]">Search...</span>
           <kbd className="nx-kbd ml-auto">⌘K</kbd>
         </button>
       </div>
 
       {/* Channels & Direct Messages */}
-      <div className="flex-1 overflow-y-auto px-2 py-3 scrollbar-thin space-y-4">
+      <div className="flex-1 overflow-y-auto px-2.5 py-3.5 scrollbar-thin space-y-5">
         {/* Channels section */}
         <div>
-          <div className="flex items-center justify-between px-1.5 mb-1">
+          <div className="flex items-center justify-between px-1.5 mb-1.5">
             <button
               type="button"
               onClick={() => setChannelsCollapsed((p) => !p)}
               aria-label={channelsCollapsed ? "Expand Channels" : "Collapse Channels"}
-              className="flex items-center gap-1 nx-section-label hover:text-nexus-text transition-colors"
+              className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-nexus-muted/85 hover:text-nexus-text transition-colors"
             >
               {channelsCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-3 h-3" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-3 h-3" />
               )}
               <span>Channels</span>
             </button>
@@ -319,9 +319,23 @@ export default function Sidebar({
           {!channelsCollapsed && (
             <div className="space-y-0.5">
               {!activeGroup ? (
-                <p className="px-2 py-1 text-xs text-nexus-muted">Select a workspace</p>
+                <button
+                  type="button"
+                  onClick={() => openModal("group")}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border border-dashed border-nexus-border/80 bg-nexus-surface/30 hover:bg-nexus-surface/70 hover:border-nexus-muted/50 text-xs text-nexus-muted hover:text-nexus-text transition-colors text-left"
+                >
+                  <FolderPlus className="w-3.5 h-3.5 shrink-0 text-nexus-muted" />
+                  <span>Create a workspace</span>
+                </button>
               ) : activeGroup.chats.length === 0 ? (
-                <p className="px-2 py-1 text-xs text-nexus-muted">No channels yet</p>
+                <button
+                  type="button"
+                  onClick={() => openModal("chat")}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border border-dashed border-nexus-border/80 bg-nexus-surface/30 hover:bg-nexus-surface/70 text-xs text-nexus-muted hover:text-nexus-text transition-colors text-left"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Create first channel</span>
+                </button>
               ) : (
                 activeGroup.chats.map((chat) => {
                   const isActiveChat = chat.id === activeChatId
@@ -331,7 +345,7 @@ export default function Sidebar({
                       role="button"
                       tabIndex={0}
                       aria-selected={isActiveChat}
-                      aria-label={`Channel #${chat.title}`}
+                      aria-label={`Channel ${chat.title}`}
                       onClick={() => onSelectChat(chat.id)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -340,18 +354,20 @@ export default function Sidebar({
                         }
                       }}
                       className={`
-                        flex items-center gap-2 h-8 px-2 rounded-md text-[13px] cursor-pointer
-                        transition-colors group/chat
+                        relative flex items-center gap-2.5 h-8 px-2.5 rounded-lg text-[13px] cursor-pointer
+                        transition-all group/chat
                         ${
                           isActiveChat
-                            ? "bg-nexus-primary/10 text-nexus-text font-medium"
-                            : "text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text"
+                            ? "bg-nexus-surface text-nexus-text font-medium ring-1 ring-inset ring-nexus-border/80 before:content-[''] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-r-full before:bg-nexus-primary"
+                            : "text-nexus-muted hover:bg-nexus-hover/70 hover:text-nexus-text"
                         }
                       `}
                     >
-                      <Hash
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isActiveChat ? "text-nexus-accent" : "text-nexus-muted"
+                      <ChannelIcon
+                        className={`w-[15px] h-[15px] shrink-0 transition-colors ${
+                          isActiveChat
+                            ? "text-nexus-text"
+                            : "text-nexus-muted/80 group-hover/chat:text-nexus-text"
                         }`}
                       />
                       <span className="truncate flex-1">{chat.title}</span>
@@ -379,17 +395,17 @@ export default function Sidebar({
 
         {/* Direct Messages section */}
         <div>
-          <div className="flex items-center justify-between px-1.5 mb-1">
+          <div className="flex items-center justify-between px-1.5 mb-1.5">
             <button
               type="button"
               onClick={() => setDmCollapsed((p) => !p)}
               aria-label={dmCollapsed ? "Expand Direct Messages" : "Collapse Direct Messages"}
-              className="flex items-center gap-1 nx-section-label hover:text-nexus-text transition-colors"
+              className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-nexus-muted/85 hover:text-nexus-text transition-colors"
             >
               {dmCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-3 h-3" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-3 h-3" />
               )}
               <span>Direct Messages</span>
             </button>
@@ -401,7 +417,7 @@ export default function Sidebar({
           {!dmCollapsed && (
             <div className="space-y-0.5">
               {directChats.length === 0 ? (
-                <p className="px-2 py-1 text-xs text-nexus-muted">No conversations yet</p>
+                <p className="px-2.5 py-1.5 text-xs text-nexus-muted/80">No conversations yet</p>
               ) : (
                 directChats.map((dc) => {
                   const isActive = dc.chat_id === activeChatId
@@ -425,12 +441,12 @@ export default function Sidebar({
                         }
                       }}
                       className={`
-                        flex items-center gap-2 h-8 px-2 rounded-md text-[13px] cursor-pointer
-                        transition-colors group/dm
+                        relative flex items-center gap-2.5 h-8 px-2.5 rounded-lg text-[13px] cursor-pointer
+                        transition-all group/dm
                         ${
                           isActive
-                            ? "bg-nexus-primary/10 text-nexus-text font-medium"
-                            : "text-nexus-muted hover:bg-nexus-hover hover:text-nexus-text"
+                            ? "bg-nexus-surface text-nexus-text font-medium ring-1 ring-inset ring-nexus-border/80 before:content-[''] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-r-full before:bg-nexus-primary"
+                            : "text-nexus-muted hover:bg-nexus-hover/70 hover:text-nexus-text"
                         }
                       `}
                     >
