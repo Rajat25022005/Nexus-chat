@@ -3,7 +3,7 @@ grpcio>=1.66.0
 grpcio-tools>=1.66.0
 
 # Vector store
-qdrant-client>=1.12.1
+qdrant-client>=1.20.0
 
 # ML models (BGE-M3 + BGE-Reranker)
 FlagEmbedding>=1.2.9
