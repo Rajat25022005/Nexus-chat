@@ -53,6 +53,13 @@ func main() {
 	defer pubSubConsumer.Close()
 
 	// 5. Start Consumers in goroutines
+	redisEventConsumer := consumer.NewRedisEventConsumer(dbClient, redisClient, orch)
+	go func() {
+		if err := redisEventConsumer.Start(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("Redis event consumer error: %v", err)
+		}
+	}()
+
 	go func() {
 		if err := pubSubConsumer.Start(ctx); err != nil && ctx.Err() == nil {
 			log.Fatalf("Pub/Sub inference consumer error: %v", err)

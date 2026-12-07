@@ -280,7 +280,7 @@ func (o *OpenAICompatProvider) StreamGenerate(ctx context.Context, model, prompt
 			if delta == "" && chunk.Choices[0].Delta.ReasoningContent != "" {
 				delta = chunk.Choices[0].Delta.ReasoningContent
 			}
-			isFinal := chunk.Choices[0].FinishReason != nil && *chunk.Choices[0].FinishReason == "stop"
+			isFinal := chunk.Choices[0].FinishReason != nil && *chunk.Choices[0].FinishReason != ""
 
 			if delta != "" || isFinal {
 				chunkMsg := StreamChunk{

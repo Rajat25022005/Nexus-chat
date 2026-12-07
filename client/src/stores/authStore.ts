@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { authService } from "../services/auth/authService";
 import { socket } from "../socket";
-import { isTokenExpired, sanitizeToken, purgeSessionTokens } from "../lib/token";
+import { isTokenExpired, sanitizeToken, purgeSessionTokens, decodeToken } from "../lib/token";
 
 export interface AuthUser {
   email: string;
@@ -22,10 +22,14 @@ interface AuthState {
 // overwriting or logging out a newer login() session.
 let authGeneration = 0;
 
+const initialStoredToken =
+  typeof localStorage !== "undefined" ? sanitizeToken(localStorage.getItem("nexus_token")) : null;
+const initialDecodedToken = initialStoredToken ? decodeToken(initialStoredToken) : null;
+
 export const useAuthStore = create<AuthState>((set, get) => ({
-  token: typeof localStorage !== "undefined" ? sanitizeToken(localStorage.getItem("nexus_token")) : null,
-  userEmail: "",
-  username: "",
+  token: initialStoredToken,
+  userEmail: initialDecodedToken?.email || "",
+  username: initialDecodedToken?.username || "",
   isLoading: true,
 
   login: (token: string, email: string, username: string) => {

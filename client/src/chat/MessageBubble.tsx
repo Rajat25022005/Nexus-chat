@@ -221,7 +221,10 @@ const MessageBubble = memo(function MessageBubble({
   isStreaming = false,
   isGrouped = false,
 }: Props) {
-  const isMe = message.role === "user" && message.sender === currentUserId
+  const normalizedCurrent = (currentUserId || "").trim().toLowerCase()
+  const normalizedSender = (message.sender || "").trim().toLowerCase()
+  const isMe =
+    message.role === "user" && Boolean(normalizedCurrent) && normalizedSender === normalizedCurrent
   const isAI = message.role === "assistant"
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme)
 
@@ -391,9 +394,11 @@ const MessageBubble = memo(function MessageBubble({
     return (
       <div
         id={"msg_" + message.id}
-        className="flex gap-3 px-5 py-1.5 items-center text-[13px] italic text-nexus-muted"
+        className={`flex gap-3 px-5 py-1.5 items-center text-[13px] italic text-nexus-muted ${
+          isMe ? "flex-row-reverse" : ""
+        }`}
       >
-        <div className="w-9 shrink-0 flex justify-end pr-0.5">
+        <div className={`w-9 shrink-0 flex ${isMe ? "justify-start pl-0.5" : "justify-end pr-0.5"}`}>
           <Ban className="w-3.5 h-3.5 text-nexus-muted" />
         </div>
         <span>This message was deleted</span>
@@ -405,13 +410,15 @@ const MessageBubble = memo(function MessageBubble({
     <div
       id={"msg_" + message.id}
       className={`group relative flex gap-3 px-5 hover:bg-nexus-hover/40 transition-colors ${
-        isGrouped ? "py-0.5" : "pt-2 pb-0.5 mt-1"
-      }`}
+        isMe ? "flex-row-reverse" : ""
+      } ${isGrouped ? "py-0.5" : "pt-2 pb-0.5 mt-1"}`}
     >
       {/* Floating hover action toolbar */}
       <div
         ref={menuContainerRef}
-        className={`absolute -top-4 right-5 z-20 flex items-center gap-0.5 p-0.5 rounded-md border border-nexus-border bg-nexus-card shadow-popover transition-opacity duration-150 ${
+        className={`absolute -top-4 ${
+          isMe ? "left-5" : "right-5"
+        } z-20 flex items-center gap-0.5 p-0.5 rounded-md border border-nexus-border bg-nexus-card shadow-popover transition-opacity duration-150 ${
           showMenu || showReactionPicker
             ? "opacity-100"
             : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
@@ -538,9 +545,9 @@ const MessageBubble = memo(function MessageBubble({
         </div>
       </div>
 
-      {/* Left gutter: avatar or grouped hover timestamp */}
+      {/* Avatar or grouped hover timestamp */}
       {isGrouped ? (
-        <div className="w-9 shrink-0 text-right pr-0.5 pt-px">
+        <div className={`w-9 shrink-0 pt-px ${isMe ? "text-left pl-0.5" : "text-right pr-0.5"}`}>
           {timeStr && (
             <span
               title={fullDateStr}
@@ -567,11 +574,11 @@ const MessageBubble = memo(function MessageBubble({
       )}
 
       {/* Message body */}
-      <div className="min-w-0 flex-1">
+      <div className={`min-w-0 flex-1 flex flex-col ${isMe ? "items-end" : "items-start"}`}>
         {!isGrouped && (
-          <div className="flex items-baseline gap-2 mb-0.5">
+          <div className={`flex items-baseline gap-2 mb-1 ${isMe ? "flex-row-reverse" : ""}`}>
             <span className="text-sm font-semibold text-nexus-text truncate">
-              {senderDisplayName}
+              {isMe ? "You" : senderDisplayName}
             </span>
             {isAI && <NexusBadge variant="outline">AI</NexusBadge>}
             {timeStr && (
@@ -601,7 +608,7 @@ const MessageBubble = memo(function MessageBubble({
         )}
 
         {/* Content */}
-        <div className="text-[14px] leading-[22px] text-nexus-text break-words">
+        <div className={`text-[14px] leading-[22px] text-nexus-text break-words ${isMe ? "max-w-[78%] flex flex-col items-end" : isAI ? "w-full" : "max-w-[78%]"}`}>
           {isEditing ? (
             <div className="flex flex-col gap-2 max-w-xl my-1">
               <textarea
@@ -713,12 +720,20 @@ const MessageBubble = memo(function MessageBubble({
               )}
             </div>
           ) : (
-            <div className="flex flex-col gap-1.5">
+            <div className={`flex flex-col gap-1.5 ${isMe ? "items-end" : "items-start"}`}>
               {cleanText && (
-                <div className="whitespace-pre-wrap">
+                <div
+                  className={`whitespace-pre-wrap text-left ${
+                    isMe
+                      ? "bg-nexus-primary text-white rounded-2xl rounded-tr-sm px-3.5 py-2 shadow-sm"
+                      : "bg-nexus-surface border border-nexus-border/70 text-nexus-text rounded-2xl rounded-tl-sm px-3.5 py-2"
+                  }`}
+                >
                   {cleanText}
                   {isGrouped && message.is_edited && (
-                    <span className="text-xs text-nexus-muted ml-1.5">(edited)</span>
+                    <span className={`text-xs ml-1.5 ${isMe ? "text-white/75" : "text-nexus-muted"}`}>
+                      (edited)
+                    </span>
                   )}
                 </div>
               )}

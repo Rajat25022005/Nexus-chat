@@ -90,6 +90,12 @@ defmodule NexusSocket.Channels.ChannelHandler do
     if is_binary(chat_id) and byte_size(chat_id) > 0 and is_binary(content) and byte_size(content) > 0 do
       message_id = generate_uuid()
       now_iso = DateTime.utc_now() |> DateTime.to_iso8601()
+      trimmed_lower = content |> String.trim() |> String.downcase()
+
+      effective_trigger_ai =
+        trigger_ai == true or
+          String.starts_with?(trimmed_lower, "@ai ") or
+          trimmed_lower == "@ai"
 
       message_payload =
         %{
@@ -100,7 +106,8 @@ defmodule NexusSocket.Channels.ChannelHandler do
           "userId" => current_uid,
           "userEmail" => user.email,
           "userName" => user.name,
-          "createdAt" => now_iso
+          "createdAt" => now_iso,
+          "triggerAI" => effective_trigger_ai
         }
         |> maybe_put("tempId", temp_id)
         |> maybe_put("groupId", group_id)
@@ -111,7 +118,7 @@ defmodule NexusSocket.Channels.ChannelHandler do
       # Broadcast new message to the chat room
       broadcast("chat:#{chat_id}", "new_message", message_payload)
 
-      if trigger_ai do
+      if effective_trigger_ai do
         broadcast("chat:#{chat_id}", "typing_indicator", %{
           "userId" => "ai-assistant",
           "name" => "Nexus AI",
@@ -209,8 +216,10 @@ defmodule NexusSocket.Channels.ChannelHandler do
     if is_binary(message_id) and is_binary(chat_id) and is_binary(emoji) do
       broadcast("chat:#{chat_id}", "message_reacted", %{
         "messageId" => message_id,
+        "chatId" => chat_id,
         "emoji" => emoji,
         "userId" => user.user_id,
+        "userEmail" => user.email,
         "action" => action
       })
 
@@ -245,6 +254,7 @@ defmodule NexusSocket.Channels.ChannelHandler do
 
       broadcast("chat:#{chat_id}", "thread_reply", %{
         "parentMessageId" => parent_id,
+        "chatId" => chat_id,
         "reply" => reply_data
       })
 
