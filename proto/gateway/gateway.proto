@@ -20,10 +20,14 @@ message GenerateResponse {
   string model_used = 2;
   int32 prompt_tokens = 3;
   int32 completion_tokens = 4;
+  int64 reasoning_tokens = 5;
 }
 
 message GenerateChunk {
   string delta = 1;         // Incremental text chunk
   bool is_final = 2;
   string model_used = 3;
+  int64 prompt_tokens = 4;
+  int64 completion_tokens = 5;
+  int64 reasoning_tokens = 6;
 }

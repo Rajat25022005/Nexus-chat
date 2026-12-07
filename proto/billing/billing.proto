@@ -1,18 +1,123 @@
 syntax = "proto3";
+
 package nexus.billing;
 
 option go_package = "pkg/pb/billing;billing";
 
-// Stub for billing service
+// Production Billing Service Interface
 service BillingService {
-  rpc ReportUsage (ReportRequest) returns (ReportResponse);
+  // Usage Metering (Called by nexus-ai-worker & nexus-api)
+  rpc ReportUsage (ReportUsageRequest) returns (ReportUsageResponse);
+  rpc CheckQuota (CheckQuotaRequest) returns (CheckQuotaResponse);
+  rpc GetTenantUsage (GetTenantUsageRequest) returns (GetTenantUsageResponse);
+
+  // Customer & Subscription Entitlements (Called by nexus-api)
+  rpc GetCustomerBilling (GetCustomerBillingRequest) returns (GetCustomerBillingResponse);
+  rpc CreateCheckoutSession (CreateCheckoutSessionRequest) returns (CreateCheckoutSessionResponse);
+  rpc CreatePortalSession (CreatePortalSessionRequest) returns (CreatePortalSessionResponse);
 }
 
+// Request & Response Messages
+
+message ReportUsageRequest {
+  string tenant_id = 1;       // Target Tenant UUID (Field 1: backward-compatible with legacy ReportRequest)
+  int64 tokens = 2;           // Total tokens consumed (Field 2: wire-compatible with legacy ReportRequest varint)
+  string event_id = 3;        // Unique UUIDv4 for deduplication
+  string service_name = 4;    // e.g., "ai-worker", "chat-inference"
+  string model = 5;           // e.g., "llama3-70b", "mistral-large", "qwen3.8", "gemma4"
+  int64 prompt_tokens = 6;    // Input prompt tokens
+  int64 completion_tokens = 7;// Total generated output tokens (includes reasoning_tokens)
+  int64 timestamp_unix = 8;   // Event timestamp in Unix epoch seconds
+  int64 reasoning_tokens = 9; // Internal chain-of-thought/reasoning tokens generated before visible output
+}
+
+message ReportUsageResponse {
+  bool success = 1;
+  int64 current_period_tokens = 2;
+  int64 quota_remaining = 3;
+}
+
+// Backward-compatibility alias for zero-downtime rolling upgrades
 message ReportRequest {
   string tenant_id = 1;
-  int32 tokens = 2;
+  int64 tokens = 2;
+  string event_id = 3;
 }
 
 message ReportResponse {
   bool success = 1;
+}
+
+message CheckQuotaRequest {
+  string tenant_id = 1;
+  string feature = 2;         // "ai_inference", "seat_count", "storage_mb"
+  int64 requested_amount = 3; // e.g. 100 tokens or 1 seat
+}
+
+message CheckQuotaResponse {
+  bool allowed = 1;
+  string reason = 2;
+  string plan_id = 3;
+  int64 quota_limit = 4;
+  int64 quota_used = 5;
+  bool is_grace_period = 6;
+}
+
+message GetTenantUsageRequest {
+  string tenant_id = 1;
+}
+
+message GetTenantUsageResponse {
+  string tenant_id = 1;
+  string plan_id = 2;
+  string status = 3;
+  int64 tokens_used = 4;
+  int64 tokens_limit = 5;
+  int64 seat_count = 6;
+  int64 seat_limit = 7;
+  int64 estimated_overage_cents = 8; // Integer cents to eliminate IEEE 754 precision drift
+  int64 period_end_unix = 9;
+}
+
+message GetCustomerBillingRequest {
+  string tenant_id = 1;
+}
+
+message GetCustomerBillingResponse {
+  string customer_id = 1;
+  string tenant_id = 2;
+  string plan_id = 3;
+  string plan_name = 4;
+  string status = 5;
+  string currency = 6;
+  int64 amount_cents = 7;
+  int64 current_period_start_unix = 8;
+  int64 current_period_end_unix = 9;
+  bool cancel_at_period_end = 10;
+  string default_payment_method_last4 = 11;
+  string default_payment_method_brand = 12;
+}
+
+message CreateCheckoutSessionRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string user_email = 3;
+  string plan_id = 4;
+  string success_url = 5;
+  string cancel_url = 6;
+  string idempotency_key = 7;
+}
+
+message CreateCheckoutSessionResponse {
+  string session_id = 1;
+  string checkout_url = 2;
+}
+
+message CreatePortalSessionRequest {
+  string tenant_id = 1;
+  string return_url = 2;
+}
+
+message CreatePortalSessionResponse {
+  string portal_url = 1;
 }
