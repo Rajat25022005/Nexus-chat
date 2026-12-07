@@ -450,14 +450,16 @@ export default function Landing() {
   ]
 
   const techStack = [
-    "React",
+    "React 19",
     "TypeScript",
-    "FastAPI",
-    "MongoDB",
-    "Socket.io",
-    "Groq",
+    "Go",
+    "Elixir / Phoenix",
+    "Python",
+    "PostgreSQL",
+    "Redis",
+    "Qdrant",
+    "gRPC",
     "Docker",
-    "RAG",
   ]
 
   return (
@@ -582,13 +584,13 @@ export default function Landing() {
           <div className="flex flex-wrap justify-center gap-5 md:gap-8 text-nexus-text font-medium text-sm">
             <span>React + TypeScript</span>
             <span className="text-nexus-border">·</span>
-            <span>FastAPI</span>
+            <span>Go</span>
             <span className="text-nexus-border">·</span>
-            <span>MongoDB</span>
+            <span>Elixir / Phoenix</span>
             <span className="text-nexus-border">·</span>
-            <span>Socket.io</span>
+            <span>PostgreSQL + Redis</span>
             <span className="text-nexus-border">·</span>
-            <span>Groq + RAG</span>
+            <span>Hybrid RAG (Qdrant)</span>
           </div>
         </div>
       </section>
@@ -899,8 +901,8 @@ export default function Landing() {
         </div>
 
         <div className="max-w-6xl mx-auto pt-6 border-t border-nexus-border flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-nexus-muted">
-          <p>© 2025 Nexus · MIT License</p>
-          <p>Built with FastAPI + React</p>
+          <p>© 2026 Nexus · Apache 2.0 License</p>
+          <p>Built with Go, Elixir, Python &amp; React</p>
         </div>
       </footer>
     </div>
