@@ -46,7 +46,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./scripts/migrate:/docker-entrypoint-initdb.d:ro
+      - ./services/nexus-api/migrations/000001_initial_schema.up.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql:ro
+      - ./services/nexus-api/migrations/000002_add_discovery_files_and_direct_chats.up.sql:/docker-entrypoint-initdb.d/002_add_discovery_files_and_direct_chats.sql:ro
+      - ./services/nexus-api/migrations/000003_billing_production.up.sql:/docker-entrypoint-initdb.d/003_billing_production.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nexus} -d $${POSTGRES_DB:-nexus}"]
       interval: 5s
