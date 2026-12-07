@@ -8,8 +8,15 @@ on:
       - 'proto/**'
       - 'docker-compose.prod.yml'
       - 'Caddyfile'
+      - 'scripts/seed/**'
       - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
+    inputs:
+      deploy_all:
+        description: 'Rebuild and redeploy all backend services'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-backend-${{ github.ref }}
@@ -17,12 +24,17 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy to EC2
+    name: Build, Test & Deploy to EC2
     runs-on: ubuntu-latest
     permissions:
       contents: read
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Check EC2 deployment secrets
         id: check_secrets
         env:
@@ -32,21 +44,213 @@ jobs:
           if [ "$HAS_HOST" = "true" ] && [ "$HAS_KEY" = "true" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Skipping EC2 backend deploy — set EC2_HOST and EC2_SSH_KEY repository secrets to enable automatic backend deployment (see docs/AWS_DEPLOY.md)."
+            echo "::notice::Skipping EC2 backend deploy — set EC2_HOST and EC2_SSH_KEY repository secrets."
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Deploy over SSH
+      - name: Detect changed backend components
+        id: changes
         if: steps.check_secrets.outputs.configured == 'true'
-        uses: appleboy/ssh-action@v1
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DEPLOY_ALL: ${{ inputs.deploy_all }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          api=false
+          gateway=false
+          worker=false
+          billing=false
+          socket=false
+          caddy=false
+          migrations=false
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DEPLOY_ALL" = "true" ]; then
+            api=true; gateway=true; worker=true; billing=true; socket=true; caddy=true; migrations=true
+          else
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+              CHANGED=$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA")
+            else
+              CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+            fi
+
+            echo "Changed files:"
+            echo "$CHANGED"
+
+            echo "$CHANGED" | grep -q '^services/nexus-api/' && api=true || true
+            echo "$CHANGED" | grep -qE '^(services/nexus-ai-gateway/|proto/)' && gateway=true || true
+            echo "$CHANGED" | grep -qE '^(services/nexus-ai-worker/|proto/)' && worker=true || true
+            echo "$CHANGED" | grep -qE '^(services/nexus-billing/|proto/)' && billing=true || true
+            echo "$CHANGED" | grep -q '^services/nexus-socket/' && socket=true || true
+            echo "$CHANGED" | grep -q '^Caddyfile$' && caddy=true || true
+            echo "$CHANGED" | grep -q '^services/nexus-api/migrations/' && migrations=true || true
+          fi
+
+          any_go=false
+          if [ "$api" = "true" ] || [ "$gateway" = "true" ] || [ "$worker" = "true" ] || [ "$billing" = "true" ]; then
+            any_go=true
+          fi
+
+          {
+            echo "api=$api"
+            echo "gateway=$gateway"
+            echo "worker=$worker"
+            echo "billing=$billing"
+            echo "socket=$socket"
+            echo "caddy=$caddy"
+            echo "migrations=$migrations"
+            echo "any_go=$any_go"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Deploy plan: api=$api gateway=$gateway worker=$worker billing=$billing socket=$socket caddy=$caddy migrations=$migrations"
+
+      - name: Setup Go for pre-deploy tests
+        if: steps.check_secrets.outputs.configured == 'true' && steps.changes.outputs.any_go == 'true'
+        uses: actions/setup-go@v5
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER || 'ubuntu' }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          script_stop: true
-          script: |
-            cd /opt/nexus-chat
-            git fetch origin master
-            git reset --hard origin/master
-            docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --remove-orphans
-            docker image prune -f
+          go-version: '1.25'
+
+      - name: Run unit tests for changed Go services
+        if: steps.check_secrets.outputs.configured == 'true' && steps.changes.outputs.any_go == 'true'
+        run: |
+          set -e
+          if [ "${{ steps.changes.outputs.api }}" = "true" ]; then
+            echo "=== Testing nexus-api ==="
+            (cd services/nexus-api && go vet ./... && go test -count=1 ./...)
+          fi
+          if [ "${{ steps.changes.outputs.gateway }}" = "true" ]; then
+            echo "=== Testing nexus-ai-gateway ==="
+            (cd services/nexus-ai-gateway && go vet ./... && go test -count=1 ./...)
+          fi
+          if [ "${{ steps.changes.outputs.worker }}" = "true" ]; then
+            echo "=== Testing nexus-ai-worker ==="
+            (cd services/nexus-ai-worker && go vet ./... && go test -count=1 ./...)
+          fi
+          if [ "${{ steps.changes.outputs.billing }}" = "true" ]; then
+            echo "=== Testing nexus-billing ==="
+            (cd services/nexus-billing && go vet ./... && go test -count=1 ./...)
+          fi
+
+      - name: Configure SSH access to EC2
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2_deploy_key
+          chmod 600 ~/.ssh/ec2_deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Sync compose, Caddyfile, seeds, and migrations to EC2
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER || 'ubuntu' }}
+        run: |
+          tar -cf - docker-compose.prod.yml Caddyfile scripts/seed services/nexus-api/migrations \
+            | ssh -i ~/.ssh/ec2_deploy_key "$EC2_USER@$EC2_HOST" 'tar -xf - -C /opt/nexus-chat'
+
+      - name: Build changed service images on runner and stream to EC2
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER || 'ubuntu' }}
+        run: |
+          set -e
+          stream_image() {
+            local img="$1"
+            echo "=== Streaming $img to EC2 ==="
+            docker save "$img" | gzip -1 | ssh -i ~/.ssh/ec2_deploy_key "$EC2_USER@$EC2_HOST" 'gunzip | docker load'
+          }
+
+          if [ "${{ steps.changes.outputs.api }}" = "true" ]; then
+            echo "=== Building nexus-api ==="
+            docker build -t nexus-chat-nexus-api:latest ./services/nexus-api
+            stream_image nexus-chat-nexus-api:latest
+          fi
+
+          if [ "${{ steps.changes.outputs.gateway }}" = "true" ]; then
+            echo "=== Building nexus-ai-gateway ==="
+            docker build -t nexus-chat-nexus-ai-gateway:latest -f services/nexus-ai-gateway/Dockerfile .
+            stream_image nexus-chat-nexus-ai-gateway:latest
+          fi
+
+          if [ "${{ steps.changes.outputs.worker }}" = "true" ]; then
+            echo "=== Building nexus-ai-worker ==="
+            docker build -t nexus-chat-nexus-ai-worker:latest -f services/nexus-ai-worker/Dockerfile .
+            stream_image nexus-chat-nexus-ai-worker:latest
+          fi
+
+          if [ "${{ steps.changes.outputs.billing }}" = "true" ]; then
+            echo "=== Building nexus-billing ==="
+            docker build -t nexus-chat-nexus-billing:latest -f services/nexus-billing/Dockerfile .
+            stream_image nexus-chat-nexus-billing:latest
+          fi
+
+          if [ "${{ steps.changes.outputs.socket }}" = "true" ]; then
+            echo "=== Building nexus-socket ==="
+            docker build -t nexus-chat-nexus-socket:latest ./services/nexus-socket
+            stream_image nexus-chat-nexus-socket:latest
+          fi
+
+      - name: Apply new SQL migrations and restart updated services on EC2
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER || 'ubuntu' }}
+          RUN_MIGRATIONS: ${{ steps.changes.outputs.migrations == 'true' || github.event_name == 'workflow_dispatch' }}
+          RELOAD_CADDY: ${{ steps.changes.outputs.caddy }}
+        run: |
+          ssh -i ~/.ssh/ec2_deploy_key "$EC2_USER@$EC2_HOST" "RUN_MIGRATIONS=$RUN_MIGRATIONS RELOAD_CADDY=$RELOAD_CADDY bash -s" <<'REMOTE'
+          set -e
+          cd /opt/nexus-chat
+          C="docker compose -f docker-compose.prod.yml --env-file .env.production"
+
+          if [ "$RUN_MIGRATIONS" = "true" ]; then
+            echo "=== Checking SQL migrations ==="
+            $C exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -c "
+              CREATE TABLE IF NOT EXISTS schema_migrations_ci (
+                filename TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+            "
+            EXISTING=$($C exec -T postgres psql -U nexus -d nexus -t -A -c "SELECT count(*) FROM schema_migrations_ci;")
+            if [ "$EXISTING" = "0" ]; then
+              # Baseline already-applied migrations on existing production database
+              for base in 000001_initial_schema.up.sql 000002_add_discovery_files_and_direct_chats.up.sql 000003_billing_production.up.sql 000004_email_verification.up.sql; do
+                $C exec -T postgres psql -U nexus -d nexus -c "INSERT INTO schema_migrations_ci (filename) VALUES ('$base') ON CONFLICT DO NOTHING;"
+              done
+            fi
+            for f in services/nexus-api/migrations/*.up.sql; do
+              [ -f "$f" ] || continue
+              name=$(basename "$f")
+              already=$($C exec -T postgres psql -U nexus -d nexus -t -A -c "SELECT 1 FROM schema_migrations_ci WHERE filename = '$name';")
+              if [ "$already" != "1" ]; then
+                echo "Applying migration $name..."
+                $C exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 < "$f"
+                $C exec -T postgres psql -U nexus -d nexus -c "INSERT INTO schema_migrations_ci (filename) VALUES ('$name');"
+              fi
+            done
+          fi
+
+          echo "=== Updating running containers ==="
+          $C up -d --no-build --remove-orphans
+          if [ "$RELOAD_CADDY" = "true" ]; then
+            $C up -d --force-recreate --no-build caddy
+          fi
+
+          echo "=== Pruning replaced images ==="
+          docker image prune -f >/dev/null
+
+          echo "=== Waiting for services & checking health ==="
+          sleep 5
+          API_DOMAIN=$(grep '^API_DOMAIN=' .env.production | cut -d= -f2- | tr -d '[:space:]')
+          if [ -n "$API_DOMAIN" ]; then
+            curl -fsS --retry 5 --retry-delay 3 "https://${API_DOMAIN}/health"
+            echo ""
+          fi
+
+          $C ps
+          df -h /
+          REMOTE

@@ -10,6 +10,10 @@ on:
       - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:                       # Allow manual trigger from GitHub UI
 
+concurrency:
+  group: deploy-frontend-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   FIREBASE_PROJECT_ID: nexus-ai-483013
 
@@ -38,12 +42,17 @@ jobs:
         working-directory: client
         run: npm ci
 
+      # ── Lint before deploy ──
+      - name: Lint frontend
+        working-directory: client
+        run: npm run lint
+
       # ── Build with production env vars (defaults to client/.env.production if secrets unset) ──
       - name: Build production bundle
         working-directory: client
         env:
-          VITE_REST_API_URL: ${{ secrets.VITE_REST_API_URL || 'https://nexus-api-948116821095.us-central1.run.app' }}
-          VITE_SOCKET_URL: ${{ secrets.VITE_SOCKET_URL || 'https://nexus-socket-948116821095.us-central1.run.app' }}
+          VITE_REST_API_URL: ${{ secrets.VITE_REST_API_URL || 'https://api.13.218.171.191.sslip.io' }}
+          VITE_SOCKET_URL: ${{ secrets.VITE_SOCKET_URL || 'https://ws.13.218.171.191.sslip.io' }}
         run: npm run build
 
       # ── Deploy to Firebase Hosting ──
