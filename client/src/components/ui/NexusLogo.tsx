@@ -15,10 +15,10 @@ const badgeSizes = {
 }
 
 const iconSizes = {
-  xs: "w-3 h-3",
-  sm: "w-3.5 h-3.5",
-  md: "w-4 h-4",
-  lg: "w-5 h-5",
+  xs: "w-3.5 h-3.5",
+  sm: "w-4 h-4",
+  md: "w-[18px] h-[18px]",
+  lg: "w-6 h-6",
 }
 
 export default function NexusLogo({
@@ -31,14 +31,18 @@ export default function NexusLogo({
     <span className={cn("inline-flex items-center gap-2.5 shrink-0 select-none", className)}>
       <span
         className={cn(
-          "inline-flex items-center justify-center bg-gradient-to-br from-[#E03C31] to-[#991B1B] text-white shadow-sm ring-1 ring-inset ring-white/20 shrink-0",
+          "inline-flex items-center justify-center bg-gradient-to-br from-[#F04438] to-[#C0262D] text-[#0A0A0A] shadow-sm ring-1 ring-inset ring-white/20 shrink-0",
           badgeSizes[size]
         )}
         aria-hidden="true"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          viewBox="16.897 95.742 578.207 600.517"
+          viewBox="-0.103 78.742 612.207 634.517"
+          stroke="currentColor"
+          strokeWidth={34}
+          strokeLinejoin="round"
+          strokeLinecap="round"
           className={cn("fill-current", iconSizes[size])}
         >
           <path d="M16.897 696.259V95.742L372.48 311.7s10.494-18.844-4.455-30.427l-14.949-11.551-18.844-13.695 115.272-69.368v268.43L119.892 255.994v324.794s2.476 57.817-22.242 72.041-80.753 43.43-80.753 43.43z" />
@@ -46,7 +50,7 @@ export default function NexusLogo({
         </svg>
       </span>
       {showWordmark && (
-        <span className={cn("text-[15px] font-semibold tracking-tight text-nexus-text", wordmarkClassName)}>
+        <span className={cn("text-[15px] font-bold tracking-tight text-nexus-text", wordmarkClassName)}>
           Nexus
         </span>
       )}
