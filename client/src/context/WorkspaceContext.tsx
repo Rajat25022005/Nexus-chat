@@ -34,7 +34,7 @@ type WorkspaceContextType = {
   isLoading: boolean
   error: string | null
   streamingMessageId: string | null
-  sendMessage: (text: string, triggerAi?: boolean, replyTo?: Message["replyTo"]) => void
+  sendMessage: (text: string, triggerAi?: boolean, replyTo?: Message["replyTo"], modelHint?: string) => void
   createGroup: (name: string) => Promise<void>
   createChat: (title: string) => Promise<void>
   deleteGroup: (groupId: string) => Promise<void>

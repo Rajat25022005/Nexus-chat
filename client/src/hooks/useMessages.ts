@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useState, useRef, type MutableRefObject } from "react"
 import { fetchMessages, fetchThreadMessages } from "../api/query"
 import { socket } from "../socket"
+import { useModelStore } from "../stores/modelStore"
 import type { Message, Group, DirectChat } from "../types"
 import {
   isAuthorizedChat,
@@ -557,7 +558,7 @@ export function useMessages({
 
   // Actions
   const sendMessage = useCallback(
-    (text: string, triggerAi: boolean = false, replyTo?: Message["replyTo"]) => {
+    (text: string, triggerAi: boolean = false, replyTo?: Message["replyTo"], modelHint?: string) => {
       const targetChatId = activeChatIdRef.current
       if (!targetChatId || !isAuthorizedChat(targetChatId, groupsRef.current, directChatsRef.current)) {
         console.warn("[Security Guardrail] Blocked message send to unauthorized or unjoined chat room:", targetChatId)
@@ -607,6 +608,7 @@ export function useMessages({
       }
 
       const activeGroup = groupsRef.current.find((g) => g.id === activeGroupIdRef.current)
+      const effectiveModelHint = modelHint || useModelStore.getState().selectedModel
 
       socket.emit(
         "send_message",
@@ -617,6 +619,7 @@ export function useMessages({
           workspaceId: activeGroup?.workspace_id || "",
           content: cleanText,
           triggerAI: triggerAi,
+          modelHint: effectiveModelHint,
           replyTo,
           tempId,
         },

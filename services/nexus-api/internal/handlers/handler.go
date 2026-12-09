@@ -122,6 +122,11 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	protected.PUT("/auth/profile", h.UpdateProfile)
 	protected.POST("/auth/profile/avatar", h.AvatarUploadAdapter)
 
+	// AI Model Catalog & Billing / Token Usage
+	protected.GET("/ai/models", h.ListAIModels)
+	protected.GET("/billing/summary", h.GetBillingSummary)
+	protected.POST("/billing/plan", h.UpdateBillingPlan)
+
 	// Workspaces
 	protected.POST("/workspaces", h.CreateWorkspace)
 	protected.GET("/workspaces", h.ListWorkspaces)

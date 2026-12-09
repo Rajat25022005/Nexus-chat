@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/sony/gobreaker/v2"
 
@@ -23,8 +24,9 @@ type FallbackChain struct {
 // ModelRouter routes requests to the appropriate LLM provider based on model_hint,
 // applies circuit breakers, checks the response cache, and handles fallback.
 type ModelRouter struct {
-	chains map[string][]FallbackChain // model_hint → ordered list of (provider, model)
-	cache  cache.Cache
+	chains    map[string][]FallbackChain // model_hint → ordered list of (provider, model)
+	providers map[string]FallbackChain   // provider name → available provider + circuit breaker
+	cache     cache.Cache
 }
 
 // NewModelRouter constructs the router with providers, circuit breakers, and routing rules.
@@ -103,10 +105,80 @@ func NewModelRouter(cfg *config.Config, responseCache cache.Cache) *ModelRouter 
 		chains[hint] = filtered
 	}
 
-	return &ModelRouter{
-		chains: chains,
-		cache:  responseCache,
+	availableProviders := make(map[string]FallbackChain)
+	for _, entry := range []FallbackChain{
+		{Model: groqModel, Provider: groq, Breaker: cbGroq},
+		{Model: "gemini-2.0-flash", Provider: gemini, Breaker: cbGemini},
+		{Model: "gpt-4o-mini", Provider: openai, Breaker: cbOpenAI},
+		{Model: "claude-sonnet-4-20250514", Provider: anthropic, Breaker: cbAnthropic},
+		{Model: "deepseek-chat", Provider: deepseek, Breaker: cbDeepSeek},
+	} {
+		if entry.Provider.Available() {
+			availableProviders[entry.Provider.Name()] = entry
+		}
 	}
+
+	return &ModelRouter{
+		chains:    chains,
+		providers: availableProviders,
+		cache:     responseCache,
+	}
+}
+
+// resolveChain maps either a routing preset ("", "auto", "fast", "quality", "code", "summarize", "enterprise")
+// or an explicit model ID (e.g. "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "gemini-2.0-flash")
+// to an ordered fallback chain of available providers.
+func (r *ModelRouter) resolveChain(modelHint string) []FallbackChain {
+	hint := strings.TrimSpace(modelHint)
+	lower := strings.ToLower(hint)
+
+	if lower == "" || lower == "auto" {
+		return r.chains[""]
+	}
+
+	if chain, ok := r.chains[lower]; ok && len(chain) > 0 {
+		return chain
+	}
+
+	// Explicit model ID routing — pick matching available provider first, then append default fallback chain
+	var targetProvider string
+	switch {
+	case strings.HasPrefix(lower, "openai/gpt-oss") ||
+		strings.HasPrefix(lower, "llama") ||
+		strings.HasPrefix(lower, "qwen/") ||
+		strings.HasPrefix(lower, "mixtral") ||
+		strings.HasPrefix(lower, "gemma") ||
+		strings.HasPrefix(lower, "meta-llama/"):
+		targetProvider = "groq"
+	case strings.HasPrefix(lower, "gemini"):
+		targetProvider = "gemini"
+	case strings.HasPrefix(lower, "claude"):
+		targetProvider = "anthropic"
+	case strings.HasPrefix(lower, "deepseek"):
+		targetProvider = "deepseek"
+	case strings.HasPrefix(lower, "gpt-") || strings.HasPrefix(lower, "o1") || strings.HasPrefix(lower, "o3") || strings.HasPrefix(lower, "o4"):
+		targetProvider = "openai"
+	}
+
+	if targetProvider != "" && r.providers != nil {
+		if base, ok := r.providers[targetProvider]; ok {
+			chain := make([]FallbackChain, 0, 1+len(r.chains[""]))
+			chain = append(chain, FallbackChain{
+				Model:    hint,
+				Provider: base.Provider,
+				Breaker:  base.Breaker,
+			})
+			for _, fb := range r.chains[""] {
+				if fb.Provider.Name() == targetProvider && fb.Model == hint {
+					continue
+				}
+				chain = append(chain, fb)
+			}
+			return chain
+		}
+	}
+
+	return r.chains[""]
 }
 
 // SetChainOverrides allows replacing fallback chains for unit/chaos testing.
@@ -133,10 +205,7 @@ func (r *ModelRouter) Generate(ctx context.Context, prompt, ragContext, modelHin
 	}
 
 	// 2. Get fallback chain
-	chain, ok := r.chains[modelHint]
-	if !ok || len(chain) == 0 {
-		chain = r.chains[""]
-	}
+	chain := r.resolveChain(modelHint)
 	if len(chain) == 0 {
 		return nil, fmt.Errorf("no available providers for hint=%s", modelHint)
 	}
@@ -186,10 +255,7 @@ func (r *ModelRouter) Generate(ctx context.Context, prompt, ragContext, modelHin
 func (r *ModelRouter) StreamGenerate(ctx context.Context, prompt, ragContext, modelHint, tenantID string, out chan<- providers.StreamChunk) error {
 	defer close(out)
 
-	chain, ok := r.chains[modelHint]
-	if !ok || len(chain) == 0 {
-		chain = r.chains[""]
-	}
+	chain := r.resolveChain(modelHint)
 	if len(chain) == 0 {
 		return fmt.Errorf("no available providers for hint=%s", modelHint)
 	}

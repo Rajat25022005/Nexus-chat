@@ -50,6 +50,7 @@ services:
       - ./services/nexus-api/migrations/000002_add_discovery_files_and_direct_chats.up.sql:/docker-entrypoint-initdb.d/002_add_discovery_files_and_direct_chats.sql:ro
       - ./services/nexus-api/migrations/000003_billing_production.up.sql:/docker-entrypoint-initdb.d/003_billing_production.sql:ro
       - ./services/nexus-api/migrations/000004_email_verification.up.sql:/docker-entrypoint-initdb.d/004_email_verification.sql:ro
+      - ./services/nexus-api/migrations/000005_ai_usage_ledger.up.sql:/docker-entrypoint-initdb.d/005_ai_usage_ledger.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nexus} -d $${POSTGRES_DB:-nexus}"]
       interval: 5s

@@ -1,13 +1,14 @@
 import { useState, useCallback, useRef, useEffect } from "react"
-import { Bot, SendHorizontal, X, Paperclip, Loader2 } from "lucide-react"
+import { Bot, SendHorizontal, X, Paperclip, Loader2, Cpu, ChevronDown, Check } from "lucide-react"
 import { socket } from "../socket"
 import SlashCommandMenu, { getFilteredCommands, type SlashCommand } from "./SlashCommandMenu"
 import { uploadFile } from "../api/files"
+import { useModelStore } from "../stores/modelStore"
 import IconButton from "../components/ui/IconButton"
 import type { Message } from "../types"
 
 type Props = {
-  onSend: (text: string, triggerAi?: boolean) => void
+  onSend: (text: string, triggerAi?: boolean, modelHint?: string) => void
   disabled?: boolean
   replyingTo?: Message | null
   onCancelReply?: () => void
@@ -48,11 +49,42 @@ export default function MessageInput({
     size: number
   } | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
+
+  const { selectedModel, models, setSelectedModel, loadModels } = useModelStore()
+  const activeModel = models.find((m) => m.id === selectedModel) || models[0]
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const modelMenuRef = useRef<HTMLDivElement>(null)
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isTypingActiveRef = useRef(false)
+
+  // Hydrate available AI models from backend once
+  useEffect(() => {
+    void loadModels()
+  }, [loadModels])
+
+  // Close model selector popover on outside click or Escape
+  useEffect(() => {
+    if (!modelMenuOpen) return
+    const handlePointerDown = (e: MouseEvent) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false)
+      }
+    }
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setModelMenuOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown)
+    document.addEventListener("keydown", handleEscape)
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown)
+      document.removeEventListener("keydown", handleEscape)
+    }
+  }, [modelMenuOpen])
 
   // Cleanup typing indicator when switching chats or unmounting
   useEffect(() => {
@@ -180,7 +212,7 @@ export default function MessageInput({
         messagePayload = trimmedText ? `${trimmedText}\n\n${markdown}` : markdown
       }
 
-      onSend(messagePayload, triggerAi)
+      onSend(messagePayload, triggerAi, selectedModel)
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current)
         typingTimeoutRef.current = null
@@ -197,7 +229,7 @@ export default function MessageInput({
         textareaRef.current.style.height = "auto"
       }
     },
-    [text, attachment, disabled, onSend, chatId, groupId]
+    [text, attachment, disabled, onSend, selectedModel, chatId, groupId]
   )
 
   const handleSlashSelect = useCallback(
@@ -213,12 +245,12 @@ export default function MessageInput({
           setText((command.command.startsWith("/") ? command.command : "/" + command.command) + " ")
           textareaRef.current?.focus()
         } else {
-          onSend(command.template, true)
+          onSend(command.template, true, selectedModel)
           setText("")
         }
       }
     },
-    [onSend]
+    [onSend, selectedModel]
   )
 
   const handleKeyDown = useCallback(
@@ -264,7 +296,7 @@ export default function MessageInput({
 
           if (matched && matched.action === "ai" && matched.template && userInput) {
             const prompt = matched.template.replace("{input}", userInput)
-            onSend(prompt, true)
+            onSend(prompt, true, selectedModel)
             setText("")
             if (textareaRef.current) textareaRef.current.style.height = "auto"
             return
@@ -273,7 +305,7 @@ export default function MessageInput({
         handleSend(false)
       }
     },
-    [slashActive, slashFilter, slashIndex, handleSlashSelect, text, handleSend, onSend]
+    [slashActive, slashFilter, slashIndex, handleSlashSelect, text, handleSend, onSend, selectedModel]
   )
 
   const canSend = Boolean((text.trim() || attachment) && !uploading)
@@ -435,7 +467,7 @@ export default function MessageInput({
             disabled={!canAskAi}
             aria-label="Ask AI assistant"
             aria-pressed={canAskAi}
-            title="Ask AI"
+            title={`Ask AI (${activeModel?.name || selectedModel})`}
             className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               canAskAi
                 ? "bg-nexus-primary/10 text-nexus-accent hover:bg-nexus-primary/15"
@@ -445,6 +477,101 @@ export default function MessageInput({
             <Bot className="w-3.5 h-3.5" />
             <span>Ask AI</span>
           </button>
+
+          {/* AI Model Selector */}
+          <div ref={modelMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setModelMenuOpen((prev) => !prev)}
+              aria-haspopup="listbox"
+              aria-expanded={modelMenuOpen}
+              aria-label="Select AI model"
+              title="Select AI model"
+              className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs font-medium border transition-colors ${
+                modelMenuOpen
+                  ? "bg-nexus-surface border-nexus-border text-nexus-text"
+                  : "border-transparent text-nexus-muted hover:text-nexus-text hover:bg-nexus-hover"
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5 text-nexus-muted shrink-0" />
+              <span className="max-w-[110px] sm:max-w-[150px] truncate">
+                {activeModel?.name || selectedModel}
+              </span>
+              <ChevronDown
+                className={`w-3 h-3 text-nexus-muted shrink-0 transition-transform duration-150 ${
+                  modelMenuOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {modelMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="AI Models"
+                className="absolute bottom-full left-0 mb-2 w-72 sm:w-80 rounded-lg border border-nexus-border bg-nexus-card shadow-popover p-1.5 z-40"
+              >
+                <div className="flex items-center justify-between px-2 py-1.5 border-b border-nexus-border/70 mb-1">
+                  <span className="nx-section-label">AI Model</span>
+                  <span className="text-[11px] text-nexus-muted">
+                    {activeModel?.provider || "Groq"}
+                  </span>
+                </div>
+                <div className="space-y-0.5 max-h-72 overflow-y-auto scrollbar-thin">
+                  {models.map((model) => {
+                    const isSelected = model.id === selectedModel
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        disabled={!model.available}
+                        onClick={() => {
+                          setSelectedModel(model.id)
+                          setModelMenuOpen(false)
+                        }}
+                        className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-md text-left transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                          isSelected
+                            ? "bg-nexus-primary/10 text-nexus-text"
+                            : "hover:bg-nexus-hover text-nexus-text"
+                        }`}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[13px] font-medium text-nexus-text truncate">
+                              {model.name}
+                            </span>
+                            {model.badge && (
+                              <span
+                                className={`inline-flex items-center px-1.5 h-[18px] rounded text-[10px] font-medium border ${
+                                  isSelected
+                                    ? "bg-nexus-primary/15 text-nexus-accent border-nexus-primary/30"
+                                    : "bg-nexus-surface text-nexus-muted border-nexus-border"
+                                }`}
+                              >
+                                {model.badge}
+                              </span>
+                            )}
+                            {model.context_window && (
+                              <span className="ml-auto text-[10px] font-mono text-nexus-muted tabular-nums">
+                                {model.context_window}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-nexus-muted mt-0.5 leading-snug line-clamp-2">
+                            {model.description}
+                          </p>
+                        </div>
+                        <div className="w-4 h-4 flex items-center justify-center shrink-0 mt-0.5">
+                          {isSelected && <Check className="w-3.5 h-3.5 text-nexus-accent" />}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="ml-auto flex items-center gap-2.5">
             <span className="hidden md:inline text-[11px] text-nexus-muted">

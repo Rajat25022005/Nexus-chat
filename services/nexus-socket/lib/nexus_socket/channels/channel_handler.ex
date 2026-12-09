@@ -84,6 +84,7 @@ defmodule NexusSocket.Channels.ChannelHandler do
     tenant_id = Map.get(payload, "tenantId")
     workspace_id = Map.get(payload, "workspaceId")
     trigger_ai = Map.get(payload, "triggerAI", false)
+    model_hint = Map.get(payload, "modelHint")
     reply_to = Map.get(payload, "replyTo")
     current_uid = get_user_id(user)
 
@@ -114,6 +115,7 @@ defmodule NexusSocket.Channels.ChannelHandler do
         |> maybe_put("tenantId", tenant_id)
         |> maybe_put("workspaceId", workspace_id)
         |> maybe_put("replyTo", reply_to)
+        |> maybe_put("modelHint", model_hint)
 
       # Broadcast new message to the chat room
       broadcast("chat:#{chat_id}", "new_message", message_payload)

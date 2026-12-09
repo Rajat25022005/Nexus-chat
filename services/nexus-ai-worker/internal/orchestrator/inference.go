@@ -26,6 +26,7 @@ type InferenceJob struct {
 	GroupID     string `json:"group_id"`
 	ChatID      string `json:"chat_id"`
 	UserID      string `json:"user_id"`
+	ModelHint   string `json:"model_hint,omitempty"`
 }
 
 type Orchestrator struct {
@@ -203,9 +204,10 @@ func (o *Orchestrator) ProcessInference(ctx context.Context, job InferenceJob) e
 
 	// 3. Request Streaming Generation from AI Gateway
 	gwReq := &pb_gateway.GenerateRequest{
-		Prompt:   job.Query,
-		Context:  combinedContext,
-		TenantId: job.TenantID,
+		Prompt:    job.Query,
+		Context:   combinedContext,
+		ModelHint: job.ModelHint,
+		TenantId:  job.TenantID,
 	}
 
 
@@ -283,33 +285,60 @@ func (o *Orchestrator) ProcessInference(ctx context.Context, job InferenceJob) e
 		}
 	}
 
-	// 5. Report token usage to billing service (non-blocking)
-	if o.billingClient != nil {
-		go func() {
-			totalTokens := promptTokens + completionTokens
-			if totalTokens <= 0 {
-				// Fallback to token estimation if provider did not report token counts
-				totalTokens = int64(len(job.Query)/4 + len(fullResponse)/4)
-				if totalTokens <= 0 {
-					totalTokens = 1
-				}
-			}
+	// 5. Persist AI token usage in PostgreSQL ledger (non-fatal)
+	effectiveModel := modelUsed
+	if effectiveModel == "" {
+		effectiveModel = job.ModelHint
+	}
+	if effectiveModel == "" {
+		effectiveModel = "openai/gpt-oss-120b"
+	}
+	totalTokens := promptTokens + completionTokens
+	if totalTokens <= 0 {
+		promptEst := int64(len(job.Query) / 4)
+		compEst := int64(len(fullResponse) / 4)
+		if promptEst <= 0 {
+			promptEst = 1
+		}
+		if compEst <= 0 {
+			compEst = 1
+		}
+		if promptTokens == 0 {
+			promptTokens = promptEst
+		}
+		if completionTokens == 0 {
+			completionTokens = compEst
+		}
+		totalTokens = promptTokens + completionTokens
+	}
 
+	if o.db != nil && o.db.Pool != nil && job.TenantID != "" {
+		if _, usageErr := o.db.Pool.Exec(ctx, `
+			INSERT INTO ai_usage_events (tenant_id, workspace_id, user_id, chat_id, model, prompt_tokens, completion_tokens, total_tokens)
+			VALUES ($1::uuid, NULLIF($2, '')::uuid, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid, $5, $6, $7, $8)
+		`, job.TenantID, job.WorkspaceID, job.UserID, job.ChatID, effectiveModel, promptTokens, completionTokens, totalTokens); usageErr != nil {
+			log.Printf("[billing] Failed to persist ai_usage_events for tenant %s: %v", job.TenantID, usageErr)
+		}
+	}
+
+	// 6. Report token usage to billing service (non-blocking)
+	if o.billingClient != nil {
+		go func(pTok, cTok, rTok, tTok int64, mdl string) {
 			_, billingErr := o.billingClient.ReportUsage(context.Background(), &pb_billing.ReportUsageRequest{
 				TenantId:         job.TenantID,
-				Tokens:           totalTokens,
+				Tokens:           tTok,
 				EventId:          uuid.New().String(),
 				ServiceName:      "nexus-ai-worker",
-				Model:            modelUsed,
-				PromptTokens:     promptTokens,
-				CompletionTokens: completionTokens,
-				ReasoningTokens:  reasoningTokens,
+				Model:            mdl,
+				PromptTokens:     pTok,
+				CompletionTokens: cTok,
+				ReasoningTokens:  rTok,
 				TimestampUnix:    time.Now().Unix(),
 			})
 			if billingErr != nil {
 				log.Printf("[billing] Failed to report usage for tenant %s: %v", job.TenantID, billingErr)
 			}
-		}()
+		}(promptTokens, completionTokens, reasoningTokens, totalTokens, effectiveModel)
 	}
 
 	log.Printf("Inference completed for chat %s", job.ChatID)

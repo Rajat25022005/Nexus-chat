@@ -33,6 +33,7 @@ type newMessagePayload struct {
 	UserName    string          `json:"userName"`
 	ReplyTo     json.RawMessage `json:"replyTo"`
 	TriggerAI   bool            `json:"triggerAI"`
+	ModelHint   string          `json:"modelHint"`
 }
 
 type editMessagePayload struct {
@@ -224,6 +225,7 @@ func (c *RedisEventConsumer) handleNewMessage(ctx context.Context, raw json.RawM
 			GroupID:     groupID,
 			ChatID:      p.ChatID,
 			UserID:      userID,
+			ModelHint:   p.ModelHint,
 		}
 
 		go c.runInference(job)

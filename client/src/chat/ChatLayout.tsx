@@ -98,7 +98,7 @@ export default function ChatLayout() {
   }, [])
 
   const handleSend = useCallback(
-    (text: string, triggerAi?: boolean) => {
+    (text: string, triggerAi?: boolean, modelHint?: string) => {
       sendMessage(
         text,
         triggerAi ?? false,
@@ -108,7 +108,8 @@ export default function ChatLayout() {
               sender: replyingTo.sender_name || replyingTo.sender || "",
               content: replyingTo.content,
             }
-          : undefined
+          : undefined,
+        modelHint
       )
       setReplyingTo(null)
     },
