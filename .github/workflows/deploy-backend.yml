@@ -202,7 +202,8 @@ jobs:
           RUN_MIGRATIONS: ${{ steps.changes.outputs.migrations == 'true' || github.event_name == 'workflow_dispatch' }}
           RELOAD_CADDY: ${{ steps.changes.outputs.caddy }}
         run: |
-          ssh -i ~/.ssh/ec2_deploy_key "$EC2_USER@$EC2_HOST" "RUN_MIGRATIONS=$RUN_MIGRATIONS RELOAD_CADDY=$RELOAD_CADDY bash -s" <<'REMOTE'
+          ssh -i ~/.ssh/ec2_deploy_key "$EC2_USER@$EC2_HOST" 'cat > /tmp/nexus-deploy.sh && chmod +x /tmp/nexus-deploy.sh' <<'REMOTE'
+          #!/usr/bin/env bash
           set -e
           cd /opt/nexus-chat
           C="docker compose -f docker-compose.prod.yml --env-file .env.production"
@@ -214,22 +215,22 @@ jobs:
                 filename TEXT PRIMARY KEY,
                 applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
               );
-            "
-            EXISTING=$($C exec -T postgres psql -U nexus -d nexus -t -A -c "SELECT count(*) FROM schema_migrations_ci;")
+            " </dev/null
+            EXISTING=$($C exec -T postgres psql -U nexus -d nexus -t -A -c "SELECT count(*) FROM schema_migrations_ci;" </dev/null)
             if [ "$EXISTING" = "0" ]; then
               # Baseline already-applied migrations on existing production database
               for base in 000001_initial_schema.up.sql 000002_add_discovery_files_and_direct_chats.up.sql 000003_billing_production.up.sql 000004_email_verification.up.sql; do
-                $C exec -T postgres psql -U nexus -d nexus -c "INSERT INTO schema_migrations_ci (filename) VALUES ('$base') ON CONFLICT DO NOTHING;"
+                $C exec -T postgres psql -U nexus -d nexus -c "INSERT INTO schema_migrations_ci (filename) VALUES ('$base') ON CONFLICT DO NOTHING;" </dev/null
               done
             fi
             for f in services/nexus-api/migrations/*.up.sql; do
               [ -f "$f" ] || continue
               name=$(basename "$f")
-              already=$($C exec -T postgres psql -U nexus -d nexus -t -A -c "SELECT 1 FROM schema_migrations_ci WHERE filename = '$name';")
+              already=$($C exec -T postgres psql -U nexus -d nexus -t -A -c "SELECT 1 FROM schema_migrations_ci WHERE filename = '$name';" </dev/null)
               if [ "$already" != "1" ]; then
                 echo "Applying migration $name..."
                 $C exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 < "$f"
-                $C exec -T postgres psql -U nexus -d nexus -c "INSERT INTO schema_migrations_ci (filename) VALUES ('$name');"
+                $C exec -T postgres psql -U nexus -d nexus -c "INSERT INTO schema_migrations_ci (filename) VALUES ('$name');" </dev/null
               fi
             done
           fi
@@ -254,3 +255,4 @@ jobs:
           $C ps
           df -h /
           REMOTE
+          ssh -i ~/.ssh/ec2_deploy_key "$EC2_USER@$EC2_HOST" "RUN_MIGRATIONS=$RUN_MIGRATIONS RELOAD_CADDY=$RELOAD_CADDY bash /tmp/nexus-deploy.sh; status=\$?; rm -f /tmp/nexus-deploy.sh; exit \$status"
