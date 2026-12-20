@@ -7,7 +7,7 @@ qdrant-client>=1.12.1
 
 # ML models (BGE-M3 + BGE-Reranker)
 FlagEmbedding>=1.2.9
-transformers<5.0.0
+transformers<6.0.0
 numpy<2.0.0
 
 # HTTP server (health/readiness probes)
