@@ -227,18 +227,17 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ---
 
-## Performance Benchmarks
+## Production Verification & Audit Results
 
-Load testing benchmarks executed with 300 concurrent workers (`tests/load/benchmark_300_workers.json`):
+All 6 microservices are verified via automated unit, evaluation, and chaos suites (full evidence in [`docs/production_verification_report.md`](docs/production_verification_report.md) and [`docs/billing_test_results.md`](docs/billing_test_results.md)):
 
-| Metric | Value |
-|---|---|
-| Concurrent Workers | 300 |
-| Total Requests | 20,000 |
-| Success Rate | 99.99% (19,999 / 20,000) |
-| Sustained Throughput | 774.59 RPS |
-| Median Latency (p50) | 312.79 ms |
-| 95th Percentile Latency (p95) | 491.89 ms |
+| Service | Verification Suite | Key Verified Outcomes |
+|---|---|---|
+| `nexus-billing` | **11/11 Chaos Scenarios** + Live LLM Metering | **0 unbalanced ledgers** (GAAP double-entry), **0 token discrepancies**, BigQuery WAL failover, Stripe HMAC idempotency |
+| `nexus-rag` | **16/16 Unit + 6/6 Eval** | **0 cross-tenant leakage**, deterministic UUIDv5 deduplication, hybrid dense+sparse RRF |
+| `nexus-ai-gateway` | **6/6 Chaos + 5/5 Eval** | Pre-commit streaming failover, **0 goroutine leaks** on client abort, **0 cross-tenant cache contamination** |
+| `nexus-socket` | **140/140 ExUnit Tests** (CI) | Resilient Socket.IO/Engine.IO parser, Delta-CRDT presence, multi-pod Redis streaming |
+| `nexus-api` & `nexus-ai-worker` | **Go `-race` Unit & Integration Tests** (CI) | Direct chat race idempotency (`23505`), exact token usage propagation, live AWS EC2 deployment at [`nexusainow.online`](https://www.nexusainow.online) |
 
 ---
 

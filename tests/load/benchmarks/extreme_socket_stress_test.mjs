@@ -15,7 +15,14 @@
  * ==============================================================================
  */
 
-import WebSocket from '/Users/rajat/Desktop/Nexus-chat/client/node_modules/ws/index.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+let WebSocket;
+try {
+  WebSocket = require('ws');
+} catch {
+  WebSocket = require('../../../client/node_modules/ws/index.js');
+}
 import crypto from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
